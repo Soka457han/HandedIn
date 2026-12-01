@@ -1,0 +1,2 @@
+# Demo files are hashed on chain: keep their bytes exactly as committed.
+docs/demo/** binary
