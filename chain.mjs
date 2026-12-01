@@ -58,7 +58,14 @@ export const readEnv = (file) => {
 };
 export const teacher = () => deriveUnifiedAccount(readEnv(TEACHER_ENV).TEACHER_MNEMONIC, 0);
 // A host with no key files (the Vercel site) passes the relay's mnemonic as the RELAY_MNEMONIC environment variable.
-const relayMnemonic = () => process.env.RELAY_MNEMONIC?.trim().replace(/^"(.*)"$/, "$1") || readEnv(RELAY_ENV).RELAY_MNEMONIC;
+// With neither, the local website says so plainly (a RelayBudget refusal is shown to the visitor as is).
+const NO_RELAY = 'This server has no relay key, so it can\'t send hand-ins or drills. Verify still works. To send, run "node handin.mjs init" (see "Run your own class" in the README).';
+const relayMnemonic = () => {
+  const m = process.env.RELAY_MNEMONIC?.trim().replace(/^"(.*)"$/, "$1");
+  if (m) return m;
+  if (!existsSync(RELAY_ENV)) throw new RelayBudget(NO_RELAY);
+  return readEnv(RELAY_ENV).RELAY_MNEMONIC;
+};
 let relayAcc = null; // derived once per process; a failed derivation is not kept
 export const relay = () => (relayAcc ??= Promise.resolve().then(() => deriveUnifiedAccount(relayMnemonic(), 0)).catch((e) => { relayAcc = null; throw e; }));
 

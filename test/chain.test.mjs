@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { tmpdir } from "node:os";
 // No real keys in tests: an empty key folder, so every account maps to the "window scoped" advice.
 process.env.HANDEDIN_DIR = tmpdir() + "/handedin-test-no-keys";
-const { windowAdvice, windowProblem, txEvents } = await import("../chain.mjs");
+delete process.env.RELAY_MNEMONIC;
+const { windowAdvice, windowProblem, txEvents, relay } = await import("../chain.mjs");
+
+test("with no relay key, relay() refuses with a plain RelayBudget message the website can show", async () => {
+  await assert.rejects(relay(), { name: "RelayBudget", message: /no relay key, so it can't send hand-ins or drills\. Verify still works/ });
+});
 
 const live = { found: true, live: true, remainingBlocks: 900n, remainingTxs: 3n, remainingValue: 2_000_000n };
 
