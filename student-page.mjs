@@ -96,11 +96,27 @@ async function signAndSend(id, fileHash, signer = keys) {
   return api("/api/handin", { id: String(id), fileHash, pubkey, sig: h.sig });
 }
 
+/** The server answered "still sending" (a slow block): ask Verify every 5 s, for up to 2 minutes, for this key's receipt. */
+async function waitForReceipt(fileHash) {
+  const mine = `k=${keyHash(keys.publicKey).slice(2, 18)} `;
+  working("hand-result", "Sent. The chain is slow right now; waiting for the receipt…");
+  for (let i = 0; i < 24; i++) {
+    await new Promise((s) => setTimeout(s, 5000));
+    const r = await api("/api/verify", { fileHash });
+    if (r.found && r.note?.includes(mine)) return { ok: true, tx: r.tx, receipt: r };
+  }
+  return { error: "It was sent, but the receipt hasn't shown up yet. Try Verify with the same file in a few minutes." };
+}
+
 async function handIn(late) {
   if (busy || !myHash) return;
   setBusy(true);
   working("hand-result", late ? "Handing in to the closed assignment…" : "Signing with your key and handing in. This takes about 20 seconds…");
-  try { show("hand-result", resultCard(await signAndSend(late ? ST.demo.closedId : ST.demo.openId, myHash))); }
+  try {
+    let r = await signAndSend(late ? ST.demo.closedId : ST.demo.openId, myHash);
+    if (r.pending) r = await waitForReceipt(myHash);
+    show("hand-result", resultCard(r));
+  }
   catch (e) { show("hand-result", resultCard({ error: e.message })); }
   finally { setBusy(false); }
 }
@@ -135,7 +151,10 @@ async function drillTeacher() {
   if (busy) return;
   setBusy(true);
   working("drill-result", "Sending a forged \"extend the deadline\" from the relay's account. It lands on chain, so this takes about 20 seconds…");
-  try { show("drill-result", resultCard(await api("/api/drill", { kind: "forged-teacher" }))); }
+  try {
+    const r = await api("/api/drill", { kind: "forged-teacher" });
+    show("drill-result", resultCard(r.pending ? { error: "It was sent, but the chain is slow right now. The refusal will show on the relay's account in the explorer in a minute." } : r));
+  }
   catch (e) { show("drill-result", resultCard({ error: e.message })); }
   finally { setBusy(false); }
 }

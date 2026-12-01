@@ -8,7 +8,7 @@ import { StargateClient } from "@cosmjs/stargate";
 import { createPublicClient, createWalletClient, defineChain, http, decodeErrorResult, decodeEventLog, encodeFunctionData, hexToString } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { EthNativeSigner, deriveUnifiedAccount, openEvmWindowMsg } from "@qorechain/sdk";
-import { evmWindowCost, evmWindowStatus } from "@qorechain/evm";
+import { evmWindowCost, evmWindowStatus, MAX_EVM_WINDOW_BLOCKS } from "@qorechain/evm";
 import { smartQuery, findReceipt } from "./receipts.mjs";
 
 export const CHAIN_ID = "qorechain-diana";
@@ -59,7 +59,8 @@ export const readEnv = (file) => {
 export const teacher = () => deriveUnifiedAccount(readEnv(TEACHER_ENV).TEACHER_MNEMONIC, 0);
 // A host with no key files (the Vercel site) passes the relay's mnemonic as the RELAY_MNEMONIC environment variable.
 const relayMnemonic = () => process.env.RELAY_MNEMONIC?.trim().replace(/^"(.*)"$/, "$1") || readEnv(RELAY_ENV).RELAY_MNEMONIC;
-export const relay = () => deriveUnifiedAccount(relayMnemonic(), 0);
+let relayAcc = null; // derived once per process; a failed derivation is not kept
+export const relay = () => (relayAcc ??= Promise.resolve().then(() => deriveUnifiedAccount(relayMnemonic(), 0)).catch((e) => { relayAcc = null; throw e; }));
 
 export const deployment = () => (existsSync(DEPLOY) ? JSON.parse(readFileSync(DEPLOY, "utf8")) : null);
 export const saveDeployment = (d) => writeFileSync(DEPLOY, JSON.stringify(d, null, 2) + "\n");
@@ -185,12 +186,44 @@ export async function openWindow(acc, { targets, maxTxs, blocks, gas = 1_600_000
   return res;
 }
 
-/** The relay's window: HandIn only, 16 hand-ins, 1,200 blocks. Same as "node handin.mjs window relay". */
-export const relayWindow = () => ({ targets: [contractAddress()], maxTxs: 16, blocks: 1200, gas: HANDIN_GAS });
-/** Open a fresh relay window (and wait for its block) when the current one can't take a send of `gas`. */
-export async function ensureRelayWindow(acc, gas) {
+/**
+ * The relay's window: HandIn only, 40 sends, the longest the chain allows (17,280 blocks, about 7 hours on diana),
+ * so a visitor rarely waits for a window to open. Same as "node handin.mjs window relay".
+ */
+export const relayWindow = () => ({ targets: [contractAddress()], maxTxs: 40, blocks: Number(MAX_EVM_WINDOW_BLOCKS), gas: HANDIN_GAS });
+
+// The relay's spending limits, read from the chain, so they hold across every server instance.
+export const RELAY_FLOOR_QOR = 30;
+export const RELAY_DAY_TXS = 64; // 40 hand-ins and drills, plus the windows they need, in about 24 hours
+const DAY_BLOCKS = 59_000n; // about 24 hours at diana's 0.68 blocks a second
+/** Thrown when the relay must not spend: its message is for the visitor. */
+export class RelayBudget extends Error { name = "RelayBudget"; }
+/**
+ * Refuses (RelayBudget) when the relay's balance is under the floor, or when it has already sent RELAY_DAY_TXS
+ * transactions in the last ~24 h (its nonce now minus its nonce a day of blocks ago). An unreadable balance refuses.
+ */
+export async function relayBudget(acc) {
+  const b = await getJson(`/cosmos/bank/v1beta1/balances/${acc.cosmos}`);
+  if (!b) throw new Error("fetch failed: the relay's balance can't be read");
+  if (Number(b.balances?.find((x) => x.denom === "uqor")?.amount ?? 0) / 1e6 < RELAY_FLOOR_QOR) {
+    throw new RelayBudget("The demo's test QOR is used up for now. Try again later, or run Handed In yourself from the repo.");
+  }
+  let sent = null;
+  try {
+    const n = await pub.getBlockNumber({ cacheTime: 0 });
+    const [now, then] = await Promise.all([n, n > DAY_BLOCKS ? n - DAY_BLOCKS : 0n].map((blockNumber) => pub.getTransactionCount({ address: acc.evm, blockNumber })));
+    sent = now - then;
+  } catch { /* a node without that history: the per-process limits and the floor still apply */ }
+  if (sent !== null && sent >= RELAY_DAY_TXS) throw new RelayBudget("The demo relay has sent all its transactions for today. Try again tomorrow, or use Verify.");
+}
+/**
+ * Before any relay send: check the budget, then open a fresh relay window (and wait for its block) when the current
+ * one can't take a send of `gas`. Returns the opening tx hash, or null when the window was fine.
+ */
+export async function ensureRelayWindow(acc, gas, { open = openWindow } = {}) {
+  await relayBudget(acc);
   if (!(await windowProblem(acc, gas))) return null;
-  const res = await openWindow(acc, relayWindow());
+  const res = await open(acc, relayWindow());
   if (res.code) throw new Error(`could not open the relay's EVM window: code ${res.code}: ${res.rawLog}`);
   return res.transactionHash;
 }
@@ -252,7 +285,7 @@ let scanned = null, seen = [], scanning = null; // every HandedIn log up to bloc
 function handedInLogs() {
   return (scanning ??= (async () => {
     const d = deployment(), event = abi().find((x) => x.type === "event" && x.name === "HandedIn");
-    const latest = await pub.getBlockNumber(), ranges = [];
+    const latest = await pub.getBlockNumber({ cacheTime: 0 }), ranges = [];
     for (let f = scanned === null ? BigInt(d.deployBlock) : scanned + 1n; f <= latest; f += LOG_SPAN) ranges.push([f, f + LOG_SPAN - 1n < latest ? f + LOG_SPAN - 1n : latest]);
     const got = [];
     for (let i = 0; i < ranges.length; i += 8) {

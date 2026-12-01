@@ -3,7 +3,7 @@
 // (api.mjs) as Vercel functions; see api/ and vercel.json.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { json, handleState, handleNonce, handleHandIn, handleVerify, handleDrill, sameOriginPost, errText } from "./api.mjs";
+import { json, handleState, handleNonce, handleHandIn, handleVerify, handleDrill, sameOriginPost } from "./api.mjs";
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = "127.0.0.1";
@@ -28,12 +28,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": type, "cache-control": "no-store", "x-frame-options": "DENY", "x-content-type-options": "nosniff" });
       return res.end(readFileSync(new URL(`web/${file}`, import.meta.url)));
     }
-    if (req.method === "GET" && url.pathname === "/api/state") return handleState(res);
-    if (req.method === "GET" && url.pathname === "/api/nonce") return await handleNonce(res, url.searchParams.get("key"));
+    if (req.method === "GET" && url.pathname === "/api/state") return handleState(req, res);
+    if (req.method === "GET" && url.pathname === "/api/nonce") return await handleNonce(req, res);
     if (req.method === "POST" && POSTS[url.pathname]) return await POSTS[url.pathname](req, res);
     json(res, 404, { error: "not found" });
   } catch (e) {
-    if (!res.headersSent) json(res, 400, { error: errText(e) });
+    if (!res.headersSent) json(res, 400, { error: "bad request" }); // malformed or oversized JSON
   }
 });
 

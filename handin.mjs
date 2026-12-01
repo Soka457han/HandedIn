@@ -8,7 +8,7 @@
 //   node handin.mjs init                               create teacher, relay and the teacher command key
 //   node handin.mjs register                           register both accounts' ML-DSA-87 keys (once)
 //   node handin.mjs window open|scoped|relay|status    open: teacher, unscoped (deploy); scoped: teacher, HandIn only;
-//                                                      relay: relay, HandIn only, 1,200 blocks
+//                                                      relay: relay, HandIn only, 40 txs, 17,280 blocks (~7 h)
 //   node handin.mjs deploy                             deploy HandIn (needs "window open")
 //   node handin.mjs open <id> <minutes> [--self-enrol] teacher opens an assignment due in <minutes>
 //   node handin.mjs extend <id> <minutes>              teacher moves the deadline <minutes> later

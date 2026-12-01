@@ -58,6 +58,7 @@ Made by clicking through the page in a browser. The student key was made in that
 | The relay's window had run out, so the server opened a fresh one by itself before sending (HandIn only, 16 txs, 1,200 blocks) | done | `MsgOpenEVMWindow HandIn-only` | [1C5D78C5…](https://explore.qore.network/tx/1C5D78C539D109123D8A6C2A48CE856B1D6FB4AC12212BBE1FD44E96A99483A6) |
 | A visitor's browser key (`k=bae2d52a9d34841e`) hands in a file to the self-enrol assignment 100: Native receipt #94 | done | `handIn a=100` | [99A25A8A…](https://explore.qore.network/tx/99A25A8A68E431EF6CAEE14D21ABAF5BE46FCDA200620B469BCDEF99085CEDEF) |
 | Stolen-key drill button: the relay's account sends "extend assignment 101 by a day" with the teacher's public key and a made-up signature | refused: `BadTeacherSignature` (error name from the dry-run replay) | `command Extend a=101` | [12444E55…](https://explore.qore.network/tx/12444E555170A09FD96B15D0CD3D3E4E0C4AA8E5E8A5CAEBAD2A0263873EE0C8) |
+| The relay opens the longest window the chain allows (17,280 blocks, about 7 hours, 40 txs, HandIn only), which the website now uses, so visitors rarely wait for a window | done | `MsgOpenEVMWindow HandIn-only` | [B00BF804…](https://explore.qore.network/tx/B00BF804E0BBDB4211DC82B141CDE61004438DCB0E8CC723FCD73A7C14F5BACD) |
 
 Pressing "Hand in" again with the same signed request (a double click) returned receipt #94 and sent nothing. "Hand in late" and the forged student signature were refused by free dry runs (`TooLate`, `BadStudentSignature`), so they have no transaction.
 

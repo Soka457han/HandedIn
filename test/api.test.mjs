@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 // No real keys in tests, and every chain call below is a stub.
 process.env.HANDEDIN_DIR = tmpdir() + "/handedin-test-no-keys";
 delete process.env.RELAY_MNEMONIC;
-const { deps, handleHandIn, handleDrill, handleVerify } = await import("../api.mjs");
+const { deps, handleHandIn, handleDrill, handleVerify, handleState } = await import("../api.mjs");
 const { keysFromSeed, signHandIn } = await import("../signer.mjs");
 const { contractAddress } = await import("../chain.mjs");
 
@@ -30,6 +30,7 @@ function stub(dry, { nonce = 0n } = {}) {
     studentNonce: async () => nonce,
     findHandIn: async () => receipt,
     receiptFromLogs: async () => receipt,
+    budgetMs: 45_000,
     forgedTeacher: async () => { sent.push("drill"); return { ok: false, by: "chain", reason: "BadTeacherSignature()", tx: "CD34", evmTx: "0xcd34" }; },
   });
   return sent;
@@ -105,6 +106,7 @@ test("every field is checked before anything reaches the chain", async () => {
     { ...good, id: "-1" }, { ...good, id: "18446744073709551616" }, { ...good, id: "1e3" }, { ...good, fileHash: "0x1234" },
     { ...good, fileHash: `0x${"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}` }, // empty file
     { ...good, pubkey: "0xabcd" }, { ...good, sig: `${good.sig}00` }, { ...good, sig: undefined },
+    { ...good, id: 100 }, { ...good, fileHash: [fileHash] }, { ...good, pubkey: { toString: () => good.pubkey } },
   ]) assert.equal((await post(handleHandIn, bad, "198.51.100.8")).code, 400, JSON.stringify(bad).slice(0, 80));
   assert.equal((await post(handleVerify, { fileHash: "nope" }, "198.51.100.8")).code, 400);
   assert.equal(sent.length, 0);
@@ -115,4 +117,76 @@ test("verify returns what the receipt search found", async () => {
   const r = await post(handleVerify, { fileHash }, "198.51.100.9");
   assert.equal(r.code, 200);
   assert.equal(r.body.id, 93);
+});
+
+test("every route answers 429 after 30 requests a minute from one address", async () => {
+  stub({ gas: 1n });
+  const get = () => { const r = res(); handleState(req(undefined, "198.51.100.10"), r); return r; };
+  for (let i = 0; i < 30; i++) assert.equal(get().code, 200);
+  assert.equal(get().code, 429);
+  assert.equal((await post(handleVerify, { fileHash }, "198.51.100.10")).code, 429);
+  assert.equal((await post(handleVerify, { fileHash }, "198.51.100.11")).code, 200);
+});
+
+test("a send that outlasts the time budget answers 202 pending, and the send still finishes", async () => {
+  stub({ gas: 1n });
+  let finished = false;
+  deps.budgetMs = 20;
+  deps.send = async () => { await new Promise((s) => setTimeout(s, 80)); finished = true; return { ok: true, tx: "EF56", logs: [] }; };
+  const r = await post(handleHandIn, handIn(), "198.51.100.12");
+  assert.equal(r.code, 202);
+  assert.deepEqual(r.body, { ok: true, pending: true, fileHash });
+  assert.equal(finished, true, "the handler waits for the send after replying, so the function isn't cut off early");
+});
+
+test("relay sends run one at a time, while dry runs don't wait in the queue", async () => {
+  stub({ gas: 1n });
+  const log = [];
+  let dryRuns = 0;
+  deps.dryRun = async () => { dryRuns++; return { gas: 1n }; };
+  deps.send = async (data) => { log.push("start"); await new Promise((s) => setTimeout(s, 30)); log.push("end"); return { ok: true, tx: "AB", logs: [] }; };
+  const both = Promise.all([post(handleHandIn, handIn(), "198.51.100.13"), post(handleHandIn, handIn(), "198.51.100.14")]);
+  await new Promise((s) => setTimeout(s, 10));
+  assert.equal(dryRuns, 2, "the second request's dry run ran while the first send was in flight");
+  assert.deepEqual((await both).map((r) => r.code), [200, 200]);
+  assert.deepEqual(log, ["start", "end", "start", "end"]);
+});
+
+test("an empty relay answers 503 with a plain message and gives the visitor's slot back", async () => {
+  stub({ gas: 1n });
+  const { RelayBudget } = await import("../chain.mjs");
+  deps.send = async () => { throw new RelayBudget("The demo's test QOR is used up for now. Try again later, or run Handed In yourself from the repo."); };
+  for (let i = 0; i < 4; i++) {
+    const r = await post(handleHandIn, handIn(), "198.51.100.15");
+    assert.equal(r.code, 503);
+    assert.match(r.body.error, /test QOR is used up for now/);
+  }
+});
+
+test("a server error says something plain, never a path", async (t) => {
+  stub({ gas: 1n });
+  const quiet = t.mock.method(console, "error", () => {});
+  deps.findHandIn = async () => { throw new Error("missing C:\Users\someone\.config\handedin\relay.env: run init"); };
+  const r = await post(handleVerify, { fileHash }, "198.51.100.16");
+  assert.equal(r.code, 500);
+  assert.equal(r.body.error, "Something went wrong on the server. Try again in a minute.");
+  assert.equal(quiet.mock.callCount(), 1);
+});
+
+test("the local server refuses a cross-origin POST and a foreign Host with 403", async (t) => {
+  const { spawn } = await import("node:child_process");
+  const port = 5900 + Math.floor(Math.random() * 90);
+  const srv = spawn(process.execPath, [new URL("../server.mjs", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1")], { env: { ...process.env, PORT: String(port) }, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => srv.kill());
+  await new Promise((ok) => srv.stdout.once("data", ok));
+  const at = `http://127.0.0.1:${port}`;
+  const evil = await fetch(`${at}/api/verify`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: JSON.stringify({ fileHash }) });
+  assert.equal(evil.status, 403);
+  const plain = await fetch(`${at}/api/verify`, { method: "POST", headers: { origin: at, "content-type": "text/plain" }, body: JSON.stringify({ fileHash }) });
+  assert.equal(plain.status, 403);
+  // fetch won't send a custom Host, so this one uses node:http (a DNS-rebinding page would arrive like this)
+  const { request } = await import("node:http");
+  const rebound = await new Promise((ok, no) => request(`${at}/api/state`, { headers: { host: "attacker.example" } }, (r) => { r.resume(); ok(r.statusCode); }).on("error", no).end());
+  assert.equal(rebound, 403);
+  assert.equal((await fetch(`${at}/api/state`)).status, 200);
 });
