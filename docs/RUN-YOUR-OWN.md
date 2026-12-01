@@ -20,6 +20,6 @@ node handin.mjs drill forged-teacher 1
 node handin.mjs drill late 1 docs/demo/dbms-lab-3.sql --as alice   # after the deadline: TooLate
 ```
 
-After the first hand-in, copy the `sender` from the printed Native reply into `deployments.json` as `"nativeSender"`. `verify` trusts only receipts from that account, so it finds nothing until you do.
+`verify` trusts only receipts whose Native `sender` is your HandIn contract's own account, which it works out from the contract address in `deployments.json`.
 
 `npm test` and `npm run proof` check our deployment, so run them with our `deployments.json` in place. The website's forged-teacher drill reads our `teacher.pub`.

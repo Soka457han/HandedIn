@@ -8,14 +8,14 @@
 
 Students hand in work and are later told "I never got it" or "it was late". The only record sits in a portal the school runs, so the teacher's word wins.
 
-Handed In gives the student a public receipt that can't be backdated, and nobody can forge one that Verify accepts. The student's ML-DSA-87 signature is checked on QoreChain's EVM side, and the same transaction writes the receipt to a Native contract.
+Handed In gives the student a public receipt that can't be backdated, and nobody can forge one that the site's **Verify a file** tab accepts. The student's ML-DSA-87 signature is checked on QoreChain's EVM side, and the same transaction writes the receipt to a Native contract.
 
 | | |
 |---|---|
 | **HandIn contract (EVM)** | `0xb697e84a48022dcb5dff179ca9cd8e846601efa2` on `qorechain-diana` (EVM chain id 9800) |
 | **Receipts contract (Native)** | `qday-receipts` `qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8` |
 | **Explorer** | Links open on mainnet: press **Testnet** at the top once. A refused call shows code 0; the refusal is in its events ([why](docs/PROOF.md)) |
-| **Tests** | 65: 22 contract tests (with mock precompiles) and 43 for the signer, API, verify, proof checker and QoreX window |
+| **Tests** | 69: 23 contract tests (with mock precompiles) and 46 for the signer, API, verify, proof checker and QoreX window |
 
 ## Try it in two minutes
 
@@ -24,7 +24,7 @@ You need Node.js 24 and npm, and no keys or test QOR.
 ```sh
 git clone https://github.com/Soka457han/HandedIn.git && cd HandedIn
 npm ci
-npm test                                         # compiles HandIn and runs all 65 tests locally
+npm test                                         # compiles HandIn and runs all 69 tests locally
 npm run proof                                    # checks every transaction in docs/PROOF.md against the testnet
 node handin.mjs verify docs/demo/dbms-lab-3.sql  # finds receipt #93 on the Native side from the file alone
 npm run web                                      # the website: http://localhost:5173
@@ -47,7 +47,7 @@ A receipt note (receipt #93 in [PROOF.md](docs/PROOF.md)):
 HANDIN a=3 k=de43b8f6fa640e02 h=21fc0ad7f73110e3be99a61cb20c9d823c5add32b406963df881462d1ed68fdb
 ```
 
-`a=` is the assignment, `k=` the start of the student's key hash, `h=` the file's sha256. Anyone can post a look-alike note to `qday-receipts`, so Verify accepts a receipt only from HandIn's own account, matched to HandIn's `HandedIn` event.
+`a=` is the assignment, `k=` the start of the student's key hash, `h=` the file's sha256. Anyone can post a look-alike note to `qday-receipts`, so Verify accepts a receipt only from HandIn's own account, matched to HandIn's `HandedIn` event. Verify shows the first hand-in of a file, so a later copy of the same bytes can't hide it, and it says how many copies came later.
 
 If the Native side refuses, the EVM side is undone too: in PROOF.md step 6 HandIn's counter stays at 0. A second page, `/qorex/`, hands in from a QoreX wallet ([QOREX.md](docs/QOREX.md)).
 
@@ -69,13 +69,13 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 | `pqcVerify` precompile (`0x…0a01`) | Checks every teacher command and every student hand-in | [teacher](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L69), [student](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L110) |
 | `pqcKeyStatus` precompile (`0x…0a02`) | A wallet hand-in needs a registered, possession-proven ML-DSA-87 key | [HandIn.sol](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L123-L125) |
 | Cross-VM bridge (`0x…0901`) | Writes the receipt to the Native contract inside the hand-in transaction, and reverts everything if the Native side refuses | [`_callNative`](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L150-L157) |
-| Native CosmWasm smart queries | Verify reads `receipt{id}` and checks the sender | [receipts.mjs](https://github.com/Soka457han/HandedIn/blob/main/receipts.mjs#L4-L8), [sender check](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L313-L315) |
+| Native CosmWasm smart queries | Verify reads `receipt{id}` and checks the sender | [receipts.mjs](https://github.com/Soka457han/HandedIn/blob/main/receipts.mjs#L4-L8), [sender check](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L319-L321) |
 | PQC key registration with proof of possession | The teacher and relay accounts register their ML-DSA-87 keys | [handin.mjs](https://github.com/Soka457han/HandedIn/blob/main/handin.mjs#L111-L113) |
-| Hybrid ML-DSA-87 transactions | Native transactions (windows) are signed with both keys | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L100) |
-| Scoped EVM windows (`allowedTargets`) | After the deploy, the teacher's and the relay's windows admit only HandIn. The relay opens a new one when its window runs out | [openWindow](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L188), [relay window](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L200) |
-| One-shot window through QoreX | The QoreX page asks the wallet for a window of 1 transaction, HandIn only, 200 blocks | [window.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/window.mjs#L23-L31), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L127) |
-| QoreX wallet connector | `@qorechain/qorex-rainbowkit` 0.1.0 | [main.jsx](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L19) |
-| `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L10-L11), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L76) |
+| Hybrid ML-DSA-87 transactions | Native transactions (windows) are signed with both keys | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L106) |
+| Scoped EVM windows (`allowedTargets`) | After the deploy, the teacher's and the relay's windows admit only HandIn. The relay opens a new one when its window runs out | [openWindow](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L194), [relay window](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L206) |
+| One-shot window through QoreX | The QoreX page asks the wallet for a window of 1 transaction, HandIn only, 200 blocks | [window.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/window.mjs#L23-L31), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L128) |
+| QoreX wallet connector | `@qorechain/qorex-rainbowkit` 0.1.0 | [main.jsx](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L20) |
+| `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L11-L12), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L78) |
 
 ## Judging criteria, mapped to evidence
 
@@ -91,7 +91,7 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 
 The relay has no authority. It pays fees and delivers what students and the teacher signed, and every hand-in is dry-run first with a free `eth_estimateGas`.
 
-Before any send, the server reads the relay's balance and refuses under 30 QOR. It also counts the relay's transactions over the last ~24 hours from its on-chain nonce and stops at 64 ([relayBudget](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L203-L225)). Because both numbers come from the chain, the limits hold across server instances.
+Before any send, the server reads the relay's balance and refuses under 30 QOR. It also counts the relay's transactions over the last ~24 hours from its on-chain nonce and stops at 64 ([relayBudget](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L209-L231)). Because both numbers come from the chain, the limits hold across server instances.
 
 Each visitor gets 30 requests a minute and 3 paid actions an hour, 40 a day in all. The local server answers only on `localhost`, and its POSTs must be same-origin JSON.
 
@@ -115,5 +115,5 @@ MIT, see [LICENSE](LICENSE). Built with Solidity 0.8.28, Hardhat 3, Node.js 24, 
 
 From [qorechain/build-before-qday](https://github.com/qorechain/build-before-qday):
 
-- `workshop-3/02-cross-vm` (`CrossVmCheckout.sol`, MIT): the pattern for the bridge call, its reply decoding and the note check in `HandIn.sol`. Its `qday-receipts` contract holds our receipts.
-- `workshop-1/02-qday-guestbook`: the QoreX wallet setup on the QoreX page. The repository is licensed Apache-2.0.
+- `workshop-3/02-cross-vm` (`CrossVmCheckout.sol`, MIT by its SPDX header): the pattern for the bridge call, its reply decoding and the note check in `HandIn.sol`. Its `qday-receipts` contract holds our receipts.
+- `workshop-1/02-qday-guestbook` (web app, Apache-2.0: its files carry no licence header, so the repository's Apache-2.0 licence applies): the QoreX wallet setup on the QoreX page.
