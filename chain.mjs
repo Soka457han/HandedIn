@@ -5,10 +5,11 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { StargateClient } from "@cosmjs/stargate";
-import { createPublicClient, createWalletClient, defineChain, http, decodeErrorResult } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, decodeErrorResult, decodeEventLog, encodeFunctionData, hexToString } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { EthNativeSigner, deriveUnifiedAccount, openEvmWindowMsg } from "@qorechain/sdk";
 import { evmWindowCost, evmWindowStatus } from "@qorechain/evm";
+import { smartQuery, findReceipt } from "./receipts.mjs";
 
 export const CHAIN_ID = "qorechain-diana";
 export const REST = process.env.QORE_REST ?? "https://api-testnet.qore.host";
@@ -22,10 +23,20 @@ export const TEACHER_ENV = join(DIR, "teacher.env");
 export const RELAY_ENV = join(DIR, "relay.env");
 export const TEACHER_SIGN = join(DIR, "teacher-sign.key");
 export const STUDENTS = join(DIR, "students");
-const DEPLOY = new URL("deployments.json", import.meta.url);
-const ARTIFACT = new URL("artifacts/contracts/HandIn.sol/HandIn.json", import.meta.url);
+// The repo root. The Vercel build bundles this file into dist/, so step back up from there.
+const HERE = new URL(".", import.meta.url);
+const ROOT = HERE.pathname.endsWith("/dist/") ? new URL("..", HERE) : HERE;
+const DEPLOY = new URL("deployments.json", ROOT);
+const ARTIFACT = new URL("artifacts/contracts/HandIn.sol/HandIn.json", ROOT);
+// abi.json is the committed copy of the compiled ABI, for hosts that don't compile (the Vercel site).
+// test/abi.test.mjs fails if it drifts from the contract.
+const ABI_FILE = new URL("abi.json", ROOT);
+// The teacher's ML-DSA-87 public key (public; HandIn stores only its hash). The website's forged-command drill uses it.
+export const TEACHER_PUB = new URL("teacher.pub", ROOT);
 // The fee cap every EVM send uses, so window budgets (gas x cap) match what the chain admits. Base fee is 100 gwei.
 export const FEE_CAP = 250_000_000_000n;
+export const HANDIN_GAS = 1_600_000n; // pqcVerify 311,630 + cross-VM record 842,421 + calldata; testnet charges half the limit
+export const COMMAND_GAS = 900_000n; // only for drills, which must land even though they revert
 
 export const diana = defineChain({
   id: 9800, name: "QoreChain diana testnet",
@@ -38,6 +49,7 @@ export const artifact = () => {
   if (!existsSync(ARTIFACT)) throw new Error('contract not compiled yet: run "npm run build" first');
   return JSON.parse(readFileSync(ARTIFACT, "utf8"));
 };
+export const abi = () => (existsSync(ARTIFACT) ? artifact().abi : JSON.parse(readFileSync(ABI_FILE, "utf8")));
 
 export const readEnv = (file) => {
   if (!existsSync(file)) throw new Error(`missing ${file}: run "node handin.mjs init" first`);
@@ -45,7 +57,9 @@ export const readEnv = (file) => {
     .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim().replace(/^"(.*)"$/, "$1")]));
 };
 export const teacher = () => deriveUnifiedAccount(readEnv(TEACHER_ENV).TEACHER_MNEMONIC, 0);
-export const relay = () => deriveUnifiedAccount(readEnv(RELAY_ENV).RELAY_MNEMONIC, 0);
+// A host with no key files (the Vercel site) passes the relay's mnemonic as the RELAY_MNEMONIC environment variable.
+const relayMnemonic = () => process.env.RELAY_MNEMONIC?.trim().replace(/^"(.*)"$/, "$1") || readEnv(RELAY_ENV).RELAY_MNEMONIC;
+export const relay = () => deriveUnifiedAccount(relayMnemonic(), 0);
 
 export const deployment = () => (existsSync(DEPLOY) ? JSON.parse(readFileSync(DEPLOY, "utf8")) : null);
 export const saveDeployment = (d) => writeFileSync(DEPLOY, JSON.stringify(d, null, 2) + "\n");
@@ -54,6 +68,8 @@ export const contractAddress = () => {
   if (!d?.contract) throw new Error('no contract yet: run "node handin.mjs deploy"');
   return d.contract;
 };
+export const read = (fn, args) => pub.readContract({ address: contractAddress(), abi: abi(), functionName: fn, args });
+export const call = (functionName, args) => encodeFunctionData({ abi: abi(), functionName, args });
 /** The account the Native contract records as the receipt's sender; known after the first real hand-in. */
 export const nativeSender = () => deployment()?.nativeSender ?? null;
 
@@ -116,7 +132,7 @@ const inner = (a) => { try { return /^0x08c379a0/.test(a) ? JSON.stringify(decod
 /** Name a HandIn revert in words, e.g. "TooLate()"; otherwise the text as is. */
 export function handInError(text) {
   const data = String(text).match(/0x[0-9a-fA-F]{8,}/g)?.find((h) => h.length % 2 === 0);
-  if (data) { try { const e = decodeErrorResult({ abi: artifact().abi, data }); return `${e.errorName}(${(e.args ?? []).map(inner).join(", ")})`; } catch { /* not ours */ } }
+  if (data) { try { const e = decodeErrorResult({ abi: abi(), data }); return `${e.errorName}(${(e.args ?? []).map(inner).join(", ")})`; } catch { /* not ours */ } }
   return String(text);
 }
 
@@ -142,7 +158,9 @@ export function windowAdvice(w, gas, cmd) {
   return null;
 }
 // The relay's window is "window relay"; the teacher's (for commands) is "window scoped".
-const windowCmd = async (acc) => (existsSync(RELAY_ENV) && acc.cosmos === (await relay()).cosmos ? "window relay" : "window scoped");
+const windowCmd = async (acc) => {
+  try { return acc.cosmos === (await relay()).cosmos ? "window relay" : "window scoped"; } catch { return "window scoped"; }
+};
 /**
  * windowAdvice for this account, or null when its window can take the send. If the status query itself fails
  * (flaky REST), also null: the send goes ahead and the chain gives the real answer.
@@ -165,6 +183,16 @@ export async function openWindow(acc, { targets, maxTxs, blocks, gas = 1_600_000
   // Opening advances the EVM nonce, so wait until it is in a block; this also throws if it failed there.
   if (!res.code) await txEvents(res.transactionHash);
   return res;
+}
+
+/** The relay's window: HandIn only, 16 hand-ins, 1,200 blocks. Same as "node handin.mjs window relay". */
+export const relayWindow = () => ({ targets: [contractAddress()], maxTxs: 16, blocks: 1200, gas: HANDIN_GAS });
+/** Open a fresh relay window (and wait for its block) when the current one can't take a send of `gas`. */
+export async function ensureRelayWindow(acc, gas) {
+  if (!(await windowProblem(acc, gas))) return null;
+  const res = await openWindow(acc, relayWindow());
+  if (res.code) throw new Error(`could not open the relay's EVM window: code ${res.code}: ${res.rawLog}`);
+  return res.transactionHash;
 }
 
 const wallet = (acc) => createWalletClient({ account: privateKeyToAccount(acc.privateKey), chain: diana, transport: http(EVM_RPC) });
@@ -213,4 +241,74 @@ export async function deployHandIn(acc, args) {
   const { r, tx, evmTx } = await settle(hash);
   if (r.status !== "success") throw new Error(`deploy reverted: ${hash}`);
   return { contract: r.contractAddress, deployTx: tx, deployEvmTx: evmTx, deployBlock: Number(r.blockNumber) };
+}
+
+// The EVM RPC refuses getLogs over more than 10,000 blocks (about 4 hours on diana).
+const LOG_SPAN = 10_000n;
+// The RPC is load balanced and a node can lag a little: the newest blocks are re-read every time, never cached.
+const SETTLE = 30n;
+let scanned = null, seen = [], scanning = null; // every HandedIn log up to block `scanned`, for this process
+/** Every HandedIn log since the deploy. Reads only the blocks it hasn't read yet, 8 chunks at a time. */
+function handedInLogs() {
+  return (scanning ??= (async () => {
+    const d = deployment(), event = abi().find((x) => x.type === "event" && x.name === "HandedIn");
+    const latest = await pub.getBlockNumber(), ranges = [];
+    for (let f = scanned === null ? BigInt(d.deployBlock) : scanned + 1n; f <= latest; f += LOG_SPAN) ranges.push([f, f + LOG_SPAN - 1n < latest ? f + LOG_SPAN - 1n : latest]);
+    const got = [];
+    for (let i = 0; i < ranges.length; i += 8) {
+      got.push(...(await Promise.all(ranges.slice(i, i + 8).map(([fromBlock, toBlock]) => pub.getLogs({ address: d.contract, event, fromBlock, toBlock })))).flat());
+    }
+    const safe = latest - SETTLE;
+    seen = [...seen, ...got.filter((l) => l.blockNumber <= safe)];
+    if (scanned === null || safe > scanned) scanned = safe;
+    return [...seen, ...got.filter((l) => l.blockNumber > safe)];
+  })().finally(() => { scanning = null; }));
+}
+
+/** A HandedIn log's receipt, if the Native receipts contract agrees: HandIn's own sender and this file's h=. */
+async function checkReceipt(log, fileHash) {
+  let reply;
+  try { reply = JSON.parse(hexToString(log.args.nativeReply)); } catch { return null; }
+  if (!Number.isSafeInteger(reply?.id)) return null;
+  const data = await smartQuery(REST, RECEIPTS, { receipt: { id: reply.id } });
+  const r = data?.receipt ?? data;
+  if (!r || !findReceipt([r], { fileHash, sender: nativeSender() })) return null;
+  const [block, tx] = await Promise.all([pub.getBlock({ blockNumber: log.blockNumber }), nativeHash(log.transactionHash)]);
+  return {
+    found: true, id: r.id, height: r.height, time: new Date(Number(block.timestamp) * 1000).toISOString(), tx, evmTx: log.transactionHash,
+    assignment: Number(log.args.id), wallet: log.args.wallet, note: r.note,
+  };
+}
+
+/** The receipt a just-sent hand-in made, from its own transaction's logs (no log search, so no RPC lag). */
+export async function receiptFromLogs(logs, fileHash) {
+  for (const l of logs ?? []) {
+    let e;
+    try { e = decodeEventLog({ abi: abi(), data: l.data, topics: l.topics }); } catch { continue; }
+    if (e.eventName !== "HandedIn") continue;
+    // the Native query can trail the EVM side by a block; ask again briefly
+    for (let i = 0; i < 4; i++) {
+      const r = await checkReceipt({ ...l, args: e.args }, fileHash.toLowerCase()).catch(() => null);
+      if (r) return r;
+      await new Promise((s) => setTimeout(s, 2000));
+    }
+  }
+  return { found: false };
+}
+
+/**
+ * The newest Handed In receipt for a file's sha256 (optionally only for assignment `id` and student key hash `who`).
+ * It reads HandIn's HandedIn events, not the Native `latest` list (which keeps only the last 20 receipts from
+ * anyone), then trusts the receipt only if the Native contract itself has it from HandIn's account.
+ * { found: false } or { found: true, id, height, time, tx, evmTx, assignment, wallet, note }.
+ */
+export async function findHandIn({ fileHash, id, who }) {
+  const h = fileHash.toLowerCase(), k = who?.toLowerCase();
+  const hits = (await handedInLogs()).filter((l) => l.args.fileHash.toLowerCase() === h
+    && (id == null || l.args.id === BigInt(id)) && (!k || l.args.who.toLowerCase() === k));
+  for (const log of hits.reverse()) {
+    const r = await checkReceipt(log, h);
+    if (r) return r;
+  }
+  return { found: false };
 }

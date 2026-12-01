@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handed In</title>
+<meta name="description" content="Steal a student's key. You still can't fake their homework. Homework hand-in on QoreChain with post-quantum signatures.">
+<style>
+  :root {
+    --bg: #f7f5f0; --panel: #ffffff; --ink: #1d1b18; --muted: #5c574f; --line: #dcd6cb;
+    --accent: #1f5f8b; --accent-ink: #ffffff; --ok: #1d6b3a; --ok-bg: #e9f5ec; --no: #9b2c1f; --no-bg: #fbecea;
+    --warn-bg: #fbf4e2; --focus: #c2410c; color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151412; --panel: #1f1d1a; --ink: #f1ede6; --muted: #b5ada1; --line: #3a3630;
+      --accent: #7cb8e4; --accent-ink: #10202c; --ok: #8fd6a6; --ok-bg: #16281c; --no: #f3a497; --no-bg: #2e1916;
+      --warn-bg: #2b2414; --focus: #fdba74; color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  .brand { font-weight: 700; letter-spacing: .02em; color: var(--muted); margin: 0 0 1.5rem; }
+  h1 { font-size: clamp(1.7rem, 5vw, 2.4rem); line-height: 1.15; margin: 0 0 .75rem; }
+  .lede { font-size: 1.1rem; margin: 0 0 .5rem; }
+  .small { font-size: .85rem; color: var(--muted); }
+  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .88em; overflow-wrap: anywhere; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  [role="tablist"] { display: flex; gap: .25rem; margin: 2rem 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  [role="tab"] { font: inherit; font-weight: 600; background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent;
+    padding: .7rem .9rem; cursor: pointer; white-space: nowrap; }
+  [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  [role="tabpanel"] { background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; padding: 1.25rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 .5rem; }
+  h3 { font-size: 1.05rem; margin: 0 0 .4rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+  button.act { font: inherit; font-weight: 600; border-radius: 8px; padding: .7rem 1.1rem; cursor: pointer; border: 2px solid var(--accent);
+    background: var(--accent); color: var(--accent-ink); min-height: 44px; }
+  button.act.alt { background: transparent; color: var(--accent); }
+  button.act:disabled { opacity: .45; cursor: not-allowed; }
+  label.file { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+  input[type="file"] { font: inherit; max-width: 100%; }
+  .key { background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: .6rem .8rem; margin: .75rem 0; }
+  #drop { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 2rem 1rem; text-align: center; cursor: pointer; margin: 1rem 0; }
+  #drop.over, #drop:focus-within { border-color: var(--accent); }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin-top: 1rem; }
+  .card p { margin: .35rem 0; }
+  .card.ok { background: var(--ok-bg); border-color: var(--ok); }
+  .card.ok h3 { color: var(--ok); }
+  .card.no { background: var(--no-bg); border-color: var(--no); }
+  .card.no h3 { color: var(--no); }
+  .card.warn { background: var(--warn-bg); }
+  .big { font-size: 1.5rem; font-weight: 700; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; margin: .5rem 0; }
+  dt { color: var(--muted); } dd { margin: 0; }
+  .err { color: var(--no); font-weight: 600; }
+  .spin { display: inline-block; width: .9em; height: .9em; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 1s linear infinite; vertical-align: -.1em; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  footer { margin-top: 2rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">Handed In</p>
+  <h1>Steal a student's key. You still can't fake their homework.</h1>
+  <p class="lede">Hand in a file and get a receipt on the QoreChain testnet that only your own post-quantum key could have made, and that nobody can edit afterwards.</p>
+  <p class="small">Your browser signs the file's sha256 with an ML-DSA-87 key. A relay pays the fee, the HandIn contract checks the signature on the EVM side, and in the same transaction writes the receipt to a Native (CosmWasm) contract. The file itself never leaves your computer.</p>
+
+  <div role="tablist" aria-label="What do you want to do?">
+    <button role="tab" id="tab-hand" aria-controls="panel-hand" aria-selected="true">Hand in</button>
+    <button role="tab" id="tab-verify" aria-controls="panel-verify" aria-selected="false" tabindex="-1">Verify a file</button>
+    <button role="tab" id="tab-drill" aria-controls="panel-drill" aria-selected="false" tabindex="-1">Stolen-key drill</button>
+  </div>
+
+  <section role="tabpanel" id="panel-hand" aria-labelledby="tab-hand">
+    <h2>Hand in your homework</h2>
+    <div class="key">
+      <p>Your student key: <code id="fp">making it…</code></p>
+      <p class="small">Made in this browser on your first visit and kept here. The server never sees it. The receipt shows this same <code>k=</code>. <span id="fp-note"></span></p>
+    </div>
+    <label class="file" for="hand-file">Pick your homework file (up to 200 MB)</label>
+    <input type="file" id="hand-file">
+    <p id="hand-file-out" class="small" aria-live="polite"></p>
+    <div class="row">
+      <button class="act" id="hand-in" data-needs-file="1" disabled>Hand in</button>
+      <button class="act alt" id="hand-late" data-needs-file="1" disabled>Hand in late</button>
+    </div>
+    <p class="small">"Hand in" goes to demo assignment <span id="open-id">100</span>, open to anyone until 30 January 2027. "Hand in late" goes to assignment <span id="closed-id">101</span>, whose deadline has passed.</p>
+    <div id="hand-result" aria-live="polite"></div>
+  </section>
+
+  <section role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden>
+    <h2>Was this file handed in?</h2>
+    <p>Drop any file here. We look for a receipt with its exact fingerprint.</p>
+    <label id="drop" for="verify-input">Drop a file here, or press to choose one
+      <input type="file" id="verify-input" class="sr">
+    </label>
+    <p id="verify-file" class="small" aria-live="polite"></p>
+    <div id="verify-result" aria-live="polite"></div>
+    <p class="small">A receipt counts only if the Native contract has it from the HandIn contract's own account and its note carries this file's sha256. Anyone can post a look-alike note there; it won't pass.</p>
+  </section>
+
+  <section role="tabpanel" id="panel-drill" aria-labelledby="tab-drill" hidden>
+    <h2>Try to cheat</h2>
+    <p>Pretend you stole the relay's and the teacher's normal keys, so you can send any transaction they can. The contract still wants post-quantum signatures, and those keys you don't have.</p>
+    <div class="row">
+      <button class="act" id="drill-student">Hand in as this student, forged</button>
+      <button class="act alt" id="drill-teacher">Move the deadline, forged</button>
+    </div>
+    <p class="small">First button: a hand-in to assignment 100 with your public key but a signature from a key made up on the spot (your picked file, or the thief's own). The chain refuses it in a free dry run.<br>
+      Second button: the relay's account sends "extend assignment 101 by a day" with the teacher's real public key and a made-up signature. It is sent for real, so the refusal is a transaction you can open on the explorer.</p>
+    <div id="drill-result" aria-live="polite"></div>
+  </section>
+
+  <footer class="small">
+    <p>Testnet demo. Contract <code id="contract">…</code> on QoreChain diana (EVM chain id 9800). The explorer opens on mainnet: press <b>Testnet</b> at the top once and the links work.
+      Limits: 3 hand-ins an hour from one address, 40 a day in all (the forged deadline drill counts as one).</p>
+  </footer>
+</main>
+<script type="module" src="/student.js"></script>
+</body>
+</html>

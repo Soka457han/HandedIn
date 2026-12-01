@@ -7,9 +7,6 @@ export async function smartQuery(rest, contract, msg) {
   return (await res.json()).data;
 }
 
-/** The receipt array from a `latest` reply: the live contract wraps it as {receipts:[...]}. */
-export const receiptList = (data) => (Array.isArray(data) ? data : data?.receipts ?? []);
-
 /**
  * The newest receipt for this file hash recorded by `sender`, or null. Anyone can record a note containing
  * our hash, so the sender must match too.

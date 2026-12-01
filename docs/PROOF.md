@@ -49,6 +49,18 @@ The Native reply from step 2, as HandIn's `HandedIn` event carries it:
 | Open assignment 100: self-enrol, due 2027-01-30 | done | `command Open a=100` | [DA34ABAF…](https://explore.qore.network/tx/DA34ABAFCD8535C9066F34B08C50EB957DC623A6B4998D99AE5F1F321926B50C) |
 | Open assignment 101, due 2026-12-01 16:37:15 UTC (since passed, so hand-ins get `TooLate`) | done | `command Open a=101` | [C80DF03C…](https://explore.qore.network/tx/C80DF03CBBE12A8B7447B9C6C13A2EF8B6BE8CF9F6FFA9E9379ED3925E1B21D0) |
 
+## The website (`npm run web`)
+
+Made by clicking through the page in a browser. The student key was made in that browser and never left it; the server only relayed what the browser signed.
+
+| Step | Result | Call | Transaction |
+|---|---|---|---|
+| The relay's window had run out, so the server opened a fresh one by itself before sending (HandIn only, 16 txs, 1,200 blocks) | done | `MsgOpenEVMWindow HandIn-only` | [1C5D78C5…](https://explore.qore.network/tx/1C5D78C539D109123D8A6C2A48CE856B1D6FB4AC12212BBE1FD44E96A99483A6) |
+| A visitor's browser key (`k=bae2d52a9d34841e`) hands in a file to the self-enrol assignment 100: Native receipt #94 | done | `handIn a=100` | [99A25A8A…](https://explore.qore.network/tx/99A25A8A68E431EF6CAEE14D21ABAF5BE46FCDA200620B469BCDEF99085CEDEF) |
+| Stolen-key drill button: the relay's account sends "extend assignment 101 by a day" with the teacher's public key and a made-up signature | refused: `BadTeacherSignature` (error name from the dry-run replay) | `command Extend a=101` | [12444E55…](https://explore.qore.network/tx/12444E555170A09FD96B15D0CD3D3E4E0C4AA8E5E8A5CAEBAD2A0263873EE0C8) |
+
+Pressing "Hand in" again with the same signed request (a double click) returned receipt #94 and sent nothing. "Hand in late" and the forged student signature were refused by free dry runs (`TooLate`, `BadStudentSignature`), so they have no transaction.
+
 A refused call still lands in a block with code 0, because the transaction itself was valid and only the execution inside it failed. The explorer shows such a call as a success. The refusal is in the transaction's events as `ethereumTxFailed`. `handin.mjs` replays the call with a free `eth_estimateGas` to name HandIn's error, and `npm run proof` reads the events.
 
 Each EVM transaction links to the native transaction that carried it, because the explorer looks transactions up by native hash. The EVM hash is in that transaction's `ethereum_tx` event.

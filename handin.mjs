@@ -24,22 +24,16 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
-import { encodeFunctionData, decodeEventLog, toHex, hexToString } from "viem";
+import { decodeEventLog, toHex, hexToString } from "viem";
 import { generateMnemonic, fetchPqcStatus, buildRegisterPqcKeyMsg, signProofOfPossession } from "@qorechain/sdk";
 import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import {
-  CHAIN_ID, REST, EXPLORER, RECEIPTS, DIR, TEACHER_ENV, RELAY_ENV, TEACHER_SIGN, STUDENTS, pub, artifact,
-  teacher, relay, deployment, saveDeployment, contractAddress, nativeSender, balanceQor, broadcast,
-  openWindow, windowStatus, sendEvm, deployHandIn, dryRun, txEvents,
+  CHAIN_ID, REST, RECEIPTS, DIR, TEACHER_ENV, RELAY_ENV, TEACHER_SIGN, STUDENTS, EXPLORER, HANDIN_GAS, COMMAND_GAS, pub, abi,
+  read, call, teacher, relay, deployment, saveDeployment, contractAddress, balanceQor, broadcast,
+  openWindow, windowStatus, relayWindow, sendEvm, deployHandIn, dryRun, txEvents, findHandIn,
 } from "./chain.mjs";
 import { keysFromSeed, keyHash, signCommand, signHandIn } from "./signer.mjs";
-import { smartQuery, receiptList, findReceipt } from "./receipts.mjs";
-
-const HANDIN_GAS = 1_600_000n; // pqcVerify 311,630 + cross-VM record 842,421 + calldata; testnet charges half the limit
-const COMMAND_GAS = 900_000n; // only for drills, which must land even though they revert
-const abi = () => artifact().abi;
-const read = (fn, args) => pub.readContract({ address: contractAddress(), abi: abi(), functionName: fn, args });
-const call = (functionName, args) => encodeFunctionData({ abi: abi(), functionName, args });
+import { smartQuery } from "./receipts.mjs";
 
 const writeSecret = (file, text) => {
   if (existsSync(file)) throw new Error(`${file} already exists; not overwriting`);
@@ -133,7 +127,7 @@ const cmds = {
     const plans = {
       open: () => [teacher, { maxTxs: 2, blocks: 600, gas: 2_000_000n }],
       scoped: () => [teacher, { targets: [contractAddress()], maxTxs: 10, blocks: 1200, gas: COMMAND_GAS }],
-      relay: () => [relay, { targets: [contractAddress()], maxTxs: 16, blocks: 1200, gas: HANDIN_GAS }],
+      relay: () => [relay, relayWindow()],
     };
     if (!plans[mode]) throw new Error("window open|scoped|relay|status");
     const [who, opts] = plans[mode]();
@@ -174,16 +168,10 @@ const cmds = {
     if (r.ok) console.log(`      sha256 ${r.fileHash.slice(2)}\n      Native reply ${r.reply ? hexToString(r.reply) : "(none)"}`);
   },
   async verify(file) {
-    const fileHash = sha256(file), sender = nativeSender();
-    const list = receiptList(await smartQuery(REST, RECEIPTS, { latest: { limit: 20 } }));
-    if (!sender) {
-      console.log(`sha256 ${fileHash.slice(2)}\n  the Native sender of our receipts isn't recorded yet (first hand-in); notes with this hash:`);
-      for (const r of list.filter((x) => x.note.includes(fileHash.slice(2)))) console.log(`  #${r.id} by ${r.sender} at block ${r.height}: ${r.note}`);
-      return;
-    }
-    const hit = findReceipt(list, { fileHash, sender });
-    console.log(hit ? `Handed in: receipt #${hit.id} at block ${hit.height}: ${hit.note}` : `No receipt from Handed In for this file (sha256 ${fileHash.slice(2)}) in the latest 20`);
-    if (!hit) process.exitCode = 1;
+    const fileHash = sha256(file), hit = await findHandIn({ fileHash });
+    console.log(hit.found ? `Handed in: receipt #${hit.id} at block ${hit.height}: ${hit.note}` : `No receipt from Handed In for this file (sha256 ${fileHash.slice(2)})`);
+    if (hit.found) console.log(`      assignment ${hit.assignment}, ${hit.time}  ${EXPLORER}${hit.tx}`);
+    else process.exitCode = 1;
   },
   async drill(kind, ...args) {
     const R = await relay(), to = contractAddress();

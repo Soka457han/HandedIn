@@ -1,0 +1,186 @@
+// student-page.mjs - the website's script (web/index.html). npm run bundle builds it into web/student.js.
+// The student's ML-DSA-87 key is made and kept in this browser; the server only relays what the browser signed.
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { keysFromSeed, keyHash, signHandIn } from "./signer.mjs";
+
+const $ = (id) => document.getElementById(id);
+const STORE = "handedin.studentSeed.v1";
+const MAX = 200 * 1024 * 1024, CHUNK = 4 * 1024 * 1024;
+const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const randomSeed = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+const utc = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : "");
+
+let ST = null, keys = null, persisted = true, myHash = null, busy = false;
+
+// ---- The student key: one per browser, made on the first visit.
+function loadKey() {
+  let seed = null;
+  try { seed = localStorage.getItem(STORE); } catch { /* storage blocked */ }
+  if (!/^[0-9a-f]{64}$/.test(seed ?? "")) {
+    seed = randomSeed();
+    try { localStorage.setItem(STORE, seed); } catch { persisted = false; }
+  }
+  keys = keysFromSeed(seed);
+  const k = keyHash(keys.publicKey);
+  $("fp").textContent = `k=${k.slice(2, 18)}`;
+  if (!persisted) $("fp-note").textContent = "This browser won't save it, so it lasts until you close the tab.";
+}
+
+// ---- sha256 in 4 MB pieces, so a big file never sits in memory at once.
+async function hashFile(file, progress) {
+  if (file.size === 0) throw new Error("That file is empty. Pick the file with your work in it.");
+  if (file.size > MAX) throw new Error(`That file is ${(file.size / 1048576).toFixed(0)} MB. This demo takes files up to 200 MB.`);
+  const h = sha256.create();
+  for (let at = 0; at < file.size; at += CHUNK) {
+    h.update(new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer()));
+    progress(Math.min(100, Math.round(((at + CHUNK) / file.size) * 100)));
+  }
+  return `0x${bytesToHex(h.digest())}`;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  let data = {};
+  try { data = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, ...data };
+}
+
+// ---- Result cards
+const txLink = (tx) => (tx && !String(tx).startsWith("0x")
+  ? `<a href="${ST.explorer}${esc(tx)}" target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span class="sr">(opens in a new tab)</span></a>` : "");
+function receiptCard(r, title) {
+  return `<div class="card ok"><h3>${esc(title)}</h3>
+    <p class="big">Receipt #${esc(r.id)}</p>
+    <dl><dt>Assignment</dt><dd>${esc(r.assignment)}</dd><dt>Block</dt><dd>${esc(r.height)}</dd><dt>Time</dt><dd>${esc(utc(r.time))}</dd></dl>
+    <p>Receipt #${esc(r.id)} is now in a Native contract nobody can edit.</p>
+    <p>${txLink(r.tx)}</p>
+    <p class="small">Note on the Native side: <code>${esc(r.note)}</code></p></div>`;
+}
+function resultCard(r) {
+  if (r.ok && r.receipt?.found) return receiptCard(r.receipt, r.duplicate ? "Already handed in. Here is your receipt." : "Handed in.");
+  if (r.ok) return `<div class="card ok"><h3>Handed in.</h3><p>The receipt will show in Verify in a minute.</p><p>${txLink(r.tx)}</p></div>`;
+  if (r.error && r.gloss) {
+    return `<div class="card no"><h3>Refused: <code>${esc(r.error)}</code></h3><p>${esc(r.gloss)}</p>
+      <p class="small">${r.tx ? "The transaction landed on chain and the contract refused it." : "Refused by a dry run on the chain, so no fee was paid and nothing was sent."}</p><p>${txLink(r.tx)}</p></div>`;
+  }
+  return `<div class="card warn"><h3>That didn't work</h3><p>${esc(r.error ?? "Something went wrong.")}</p></div>`;
+}
+const show = (id, html) => { $(id).innerHTML = html; };
+const working = (id, text) => show(id, `<div class="card"><p><span class="spin" aria-hidden="true"></span> ${esc(text)}</p></div>`);
+
+function setBusy(on) {
+  busy = on;
+  for (const b of document.querySelectorAll("button.act")) b.disabled = on || (b.dataset.needsFile === "1" && !myHash);
+}
+
+// ---- Hand in
+async function pickFile(input, out, onHash) {
+  const file = input.files?.[0];
+  if (!file) return;
+  onHash(null);
+  try {
+    const hash = await hashFile(file, (p) => { out.textContent = `Reading ${file.name}: ${p}%`; });
+    out.innerHTML = `<b>${esc(file.name)}</b> · sha256 <code>${hash.slice(2, 18)}…</code>`;
+    onHash(hash);
+  } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+/** Sign (id, fileHash) with this browser's key and send it; `signer` swaps in another key's signature for the drill. */
+async function signAndSend(id, fileHash, signer = keys) {
+  const pub = keyHash(keys.publicKey);
+  const n = await api(`/api/nonce?key=${pub}`);
+  if (n.nonce === undefined) return n;
+  const h = signHandIn(signer, { chainId: ST.chainId, contract: ST.contract, nonce: BigInt(n.nonce) }, id, fileHash);
+  const pubkey = `0x${bytesToHex(keys.publicKey)}`;
+  return api("/api/handin", { id: String(id), fileHash, pubkey, sig: h.sig });
+}
+
+async function handIn(late) {
+  if (busy || !myHash) return;
+  setBusy(true);
+  working("hand-result", late ? "Handing in to the closed assignment…" : "Signing with your key and handing in. This takes about 20 seconds…");
+  try { show("hand-result", resultCard(await signAndSend(late ? ST.demo.closedId : ST.demo.openId, myHash))); }
+  catch (e) { show("hand-result", resultCard({ error: e.message })); }
+  finally { setBusy(false); }
+}
+
+// ---- Verify
+async function verify(file) {
+  const out = $("verify-file");
+  try {
+    const hash = await hashFile(file, (p) => { out.textContent = `Reading ${file.name}: ${p}%`; });
+    out.innerHTML = `<b>${esc(file.name)}</b> · sha256 <code>${hash.slice(2, 18)}…</code>`;
+    working("verify-result", "Looking for its receipt…");
+    const r = await api("/api/verify", { fileHash: hash });
+    if (r.found) show("verify-result", receiptCard(r, `Handed in for assignment ${r.assignment}.`));
+    else if (r.found === false) show("verify-result", `<div class="card warn"><h3>No receipt for this file.</h3><p>Nobody has handed in these exact bytes through Handed In. Change one character and the fingerprint changes.</p></div>`);
+    else show("verify-result", resultCard(r));
+  } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+// ---- Stolen-key drill
+async function drillStudent() {
+  if (busy) return;
+  setBusy(true);
+  working("drill-result", "Sending a hand-in as you, signed by a key the thief made up…");
+  try {
+    // The thief's file and the thief's key; only the public key is yours.
+    const fileHash = myHash ?? `0x${bytesToHex(sha256(new TextEncoder().encode("homework the thief wrote")))}`;
+    show("drill-result", resultCard(await signAndSend(ST.demo.openId, fileHash, keysFromSeed(randomSeed()))));
+  } catch (e) { show("drill-result", resultCard({ error: e.message })); }
+  finally { setBusy(false); }
+}
+async function drillTeacher() {
+  if (busy) return;
+  setBusy(true);
+  working("drill-result", "Sending a forged \"extend the deadline\" from the relay's account. It lands on chain, so this takes about 20 seconds…");
+  try { show("drill-result", resultCard(await api("/api/drill", { kind: "forged-teacher" }))); }
+  catch (e) { show("drill-result", resultCard({ error: e.message })); }
+  finally { setBusy(false); }
+}
+
+// ---- Tabs (WAI-ARIA tabs pattern: arrow keys move between tabs)
+function tabs() {
+  const list = [...document.querySelectorAll('[role="tab"]')];
+  const select = (t) => {
+    for (const x of list) {
+      const on = x === t;
+      x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1;
+      $(x.getAttribute("aria-controls")).hidden = !on;
+    }
+  };
+  for (const t of list) {
+    t.addEventListener("click", () => select(t));
+    t.addEventListener("keydown", (e) => {
+      const i = list.indexOf(t), next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      const to = list[(next + list.length) % list.length];
+      select(to); to.focus();
+    });
+  }
+}
+
+async function main() {
+  tabs();
+  loadKey();
+  const st = await api("/api/state");
+  if (!st.contract) { show("hand-result", resultCard(st)); return; }
+  ST = st;
+  $("open-id").textContent = ST.demo.openId;
+  $("closed-id").textContent = ST.demo.closedId;
+  $("contract").textContent = ST.contract;
+  $("hand-file").addEventListener("change", (e) => pickFile(e.target, $("hand-file-out"), (h) => { myHash = h; setBusy(busy); }));
+  $("hand-in").addEventListener("click", () => handIn(false));
+  $("hand-late").addEventListener("click", () => handIn(true));
+  $("verify-input").addEventListener("change", (e) => e.target.files?.[0] && verify(e.target.files[0]));
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files?.[0]; if (f) verify(f); });
+  $("drill-student").addEventListener("click", drillStudent);
+  $("drill-teacher").addEventListener("click", drillTeacher);
+  setBusy(false);
+}
+main().catch((e) => show("hand-result", resultCard({ error: e.message })));
