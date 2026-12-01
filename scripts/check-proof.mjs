@@ -6,7 +6,7 @@
 // from the transaction's events (ethereumTxFailed). The error name itself is not in the events: it comes from
 // replaying the call with eth_estimateGas when the row was made.
 import { readFileSync } from "node:fs";
-import { parseAbi, parseTransaction, decodeFunctionData } from "viem";
+import { parseAbi, parseTransaction, decodeFunctionData, decodeAbiParameters } from "viem";
 import { OPS } from "../signer.mjs";
 
 const ABI = parseAbi([
@@ -30,7 +30,8 @@ export function parseRows(md) {
 
 /** A transaction's outcome and the call it made, in the Call column's words, plus anything off about it. Pure. */
 export function describeTx(j, d) {
-  const t = j.tx_response, msg = j.tx.body.messages[0], problems = [];
+  const t = j.tx_response, msgs = j.tx.body.messages, msg = msgs[0], problems = [];
+  if (msgs.length !== 1) problems.push(`${msgs.length} messages; a proof row is one`);
   const attrs = (t.events ?? []).flatMap((e) => e.attributes ?? []);
   const result = t.code !== 0 || attrs.some((a) => a.key === "ethereumTxFailed") ? "refused" : "done";
   const type = msg["@type"].split(".").pop();
@@ -53,7 +54,12 @@ export function describeTx(j, d) {
   let call = "unknown call";
   try {
     const { functionName, args } = decodeFunctionData({ abi: ABI, data: tx.data ?? "0x" });
-    call = functionName === "command" ? `command ${OPS[args[0]] ?? `op ${args[0]}`}` : functionName;
+    // The assignment id, so rows with the same call and outcome can't be swapped: handIn's first argument,
+    // and the first word of Open's and Extend's args.
+    const op = functionName === "command" ? OPS[args[0]] ?? `op ${args[0]}` : null;
+    const id = op === "Open" || op === "Extend" ? decodeAbiParameters([{ type: "uint64" }], args[1])[0]
+      : functionName.startsWith("handIn") ? args[0] : null;
+    call = `${op ? `command ${op}` : functionName}${id === null ? "" : ` a=${id}`}`;
   } catch { /* not a HandIn method */ }
   return { result, call, problems };
 }

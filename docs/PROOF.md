@@ -1,6 +1,6 @@
 # Handed In testnet proof
 
-Every step below ran as a transaction on the QoreChain `qorechain-diana` testnet (EVM chain id 9800) on 2026-12-01, using `node handin.mjs`. Run `npm run proof` to check each row against the chain. For every row it checks two things. First, the outcome: done, or refused (code 0 plus `ethereumTxFailed`). Second, the Call column: the native message type, or for an EVM transaction the HandIn method and command Op, sent to the contract in `deployments.json`. The error names in the Result column are not in the chain's events. `handin.mjs` got them by replaying each refused call with a free `eth_estimateGas`.
+Every step below ran as a transaction on the QoreChain `qorechain-diana` testnet (EVM chain id 9800) on 2026-12-01, using `node handin.mjs`. Run `npm run proof` to check each row against the chain. For every row it checks two things. First, the outcome: done, or refused (code 0 plus `ethereumTxFailed`). Second, the Call column: the native message type, or for an EVM transaction the HandIn method, command Op and assignment id (`a=`), sent to the contract in `deployments.json`. The error names in the Result column are not in the chain's events. `handin.mjs` got them by replaying each refused call with a free `eth_estimateGas`.
 
 The QoreChain explorer opens on mainnet. Press **Testnet** at the top of the explorer once. It remembers that, and after it every link works.
 
@@ -26,11 +26,11 @@ The QoreChain explorer opens on mainnet. Press **Testnet** at the top of the exp
 
 | Step | Result | Call | Transaction |
 |---|---|---|---|
-| 1. Teacher opens "DBMS Lab 3" (assignment 3), due 16:41:52 UTC (ML-DSA-87 signed `Open`) | done | `command Open` | [DCAF9FD8…](https://explore.qore.network/tx/DCAF9FD817592634D763BF91782BDFBB76627C604565D1A446A8F41A6FC9CE79) |
-| 2. alice hands in `docs/demo/dbms-lab-3.sql`, and the same transaction writes Native receipt #93 | done | `handIn` | [62176FF9…](https://explore.qore.network/tx/62176FF966D0366F6B1BEAF92FD73618CFDAC2C8DDBF0A0FEDBA7823C58A2EE1) |
-| 3. Forged "extend assignment 3 by a day": the teacher's public key with a signature from another key | refused: `BadTeacherSignature` (error name from the dry-run replay) | `command Extend` | [EE0D719D…](https://explore.qore.network/tx/EE0D719D3B8A1B898C1494CF8012875A878B06C19E43C3E0D86F24BAF0FAAC5C) |
-| 4. Stolen-key drill: the relay key sends a hand-in as alice with a forged ML-DSA-87 signature | refused: `BadStudentSignature` (error name from the dry-run replay) | `handIn` | [AF92D95F…](https://explore.qore.network/tx/AF92D95FF266F4D62A3A822B0ECC5CCB8907E7013B20A3B5AD193C32B0BB8E38) |
-| 5. alice hands in after the deadline, properly signed | refused: `TooLate` (error name from the dry-run replay; Native count stays 93) | `handIn` | [A1C5CC55…](https://explore.qore.network/tx/A1C5CC55FB5C967623F886824CF35DBD7E409FEF175749A94C77050E4A73789F) |
+| 1. Teacher opens "DBMS Lab 3" (assignment 3), due 16:41:52 UTC (ML-DSA-87 signed `Open`) | done | `command Open a=3` | [DCAF9FD8…](https://explore.qore.network/tx/DCAF9FD817592634D763BF91782BDFBB76627C604565D1A446A8F41A6FC9CE79) |
+| 2. alice hands in `docs/demo/dbms-lab-3.sql`, and the same transaction writes Native receipt #93 | done | `handIn a=3` | [62176FF9…](https://explore.qore.network/tx/62176FF966D0366F6B1BEAF92FD73618CFDAC2C8DDBF0A0FEDBA7823C58A2EE1) |
+| 3. Forged "extend assignment 3 by a day": the teacher's public key with a signature from another key | refused: `BadTeacherSignature` (error name from the dry-run replay) | `command Extend a=3` | [EE0D719D…](https://explore.qore.network/tx/EE0D719D3B8A1B898C1494CF8012875A878B06C19E43C3E0D86F24BAF0FAAC5C) |
+| 4. Stolen-key drill: the relay key sends a hand-in as alice with a forged ML-DSA-87 signature | refused: `BadStudentSignature` (error name from the dry-run replay) | `handIn a=3` | [AF92D95F…](https://explore.qore.network/tx/AF92D95FF266F4D62A3A822B0ECC5CCB8907E7013B20A3B5AD193C32B0BB8E38) |
+| 5. alice hands in after the deadline, properly signed | refused: `TooLate` (error name from the dry-run replay; Native count stays 93) | `handIn a=3` | [A1C5CC55…](https://explore.qore.network/tx/A1C5CC55FB5C967623F886824CF35DBD7E409FEF175749A94C77050E4A73789F) |
 | 6. Atomicity drill: the Native contract refuses (`fail{}`), so HandIn's `drills` counter rolls back too (0 → 0) | refused: `BridgeCallFailed` ("refused on purpose by the Native contract", from the dry-run replay) | `drillNativeRefuses` | [B5BAD671…](https://explore.qore.network/tx/B5BAD671F8C0B7940CEE659E177B1C60F1148C43FE9A7BE55F092763FAC0649C) |
 | 7. `node handin.mjs verify docs/demo/dbms-lab-3.sql` finds receipt #93 from the file alone | done (read-only, no transaction) | | |
 
@@ -46,8 +46,8 @@ The Native reply from step 2, as HandIn's `HandedIn` event carries it:
 
 | Step | Result | Call | Transaction |
 |---|---|---|---|
-| Open assignment 100: self-enrol, due 2027-01-30 | done | `command Open` | [DA34ABAF…](https://explore.qore.network/tx/DA34ABAFCD8535C9066F34B08C50EB957DC623A6B4998D99AE5F1F321926B50C) |
-| Open assignment 101, due 2026-12-01 16:37:15 UTC (since passed, so hand-ins get `TooLate`) | done | `command Open` | [C80DF03C…](https://explore.qore.network/tx/C80DF03CBBE12A8B7447B9C6C13A2EF8B6BE8CF9F6FFA9E9379ED3925E1B21D0) |
+| Open assignment 100: self-enrol, due 2027-01-30 | done | `command Open a=100` | [DA34ABAF…](https://explore.qore.network/tx/DA34ABAFCD8535C9066F34B08C50EB957DC623A6B4998D99AE5F1F321926B50C) |
+| Open assignment 101, due 2026-12-01 16:37:15 UTC (since passed, so hand-ins get `TooLate`) | done | `command Open a=101` | [C80DF03C…](https://explore.qore.network/tx/C80DF03CBBE12A8B7447B9C6C13A2EF8B6BE8CF9F6FFA9E9379ED3925E1B21D0) |
 
 A refused call still lands in a block with code 0, because the transaction itself was valid and only the execution inside it failed. The explorer shows such a call as a success. The refusal is in the transaction's events as `ethereumTxFailed`. `handin.mjs` replays the call with a free `eth_estimateGas` to name HandIn's error, and `npm run proof` reads the events.
 

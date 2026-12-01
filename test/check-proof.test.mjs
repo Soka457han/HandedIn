@@ -14,8 +14,8 @@ const d = {
 const row = (claim, call) => ({ step: "s", claim, call, hash: "x" });
 
 test("each real transaction matches the row PROOF.md gives it", () => {
-  assert.deepEqual(checkRow(row("done", "handIn"), tx("handin"), d), []);
-  assert.deepEqual(checkRow(row("refused", "command Extend"), tx("forgedExtend"), d), []);
+  assert.deepEqual(checkRow(row("done", "handIn a=3"), tx("handin"), d), []);
+  assert.deepEqual(checkRow(row("refused", "command Extend a=3"), tx("forgedExtend"), d), []);
   assert.deepEqual(checkRow(row("done", "MsgRegisterPQCKeyV2"), tx("register"), d), []);
   assert.deepEqual(checkRow(row("done", "deploy"), tx("deploy"), d), []);
   assert.deepEqual(checkRow(row("done", "MsgOpenEVMWindow HandIn-only"), tx("relayWindow"), d), []);
@@ -23,20 +23,26 @@ test("each real transaction matches the row PROOF.md gives it", () => {
 
 test("a swapped or borrowed hash fails its row", () => {
   // the forged Extend under the forged-student row: right outcome, wrong call
-  assert.match(checkRow(row("refused", "handIn"), tx("forgedExtend"), d).join(), /command Extend/);
+  assert.match(checkRow(row("refused", "handIn a=3"), tx("forgedExtend"), d).join(), /command Extend a=3/);
+  // same call and outcome, another assignment: steps 4 and 5, or the demo Open rows, can't trade hashes
+  assert.match(checkRow(row("done", "handIn a=100"), tx("handin"), d).join(), /"handIn a=3", the row says "handIn a=100"/);
+  assert.match(checkRow(row("refused", "command Extend a=101"), tx("forgedExtend"), d).join(), /command Extend a=3/);
   // a registration passed off as a hand-in
   assert.match(checkRow(row("done", "handIn"), tx("register"), d).join(), /MsgRegisterPQCKeyV2/);
   // a successful hand-in claimed as a refusal
-  assert.match(checkRow(row("refused", "handIn"), tx("handin"), d).join(), /chain says done/);
+  assert.match(checkRow(row("refused", "handIn a=3"), tx("handin"), d).join(), /chain says done/);
 });
 
 test("a call to another contract, or another deploy, fails even with the right method", () => {
   const other = { ...d, contract: "0x0000000000000000000000000000000000000001", deployTx: "AB".repeat(32) };
-  assert.match(checkRow(row("done", "handIn"), tx("handin"), other).join(), /not HandIn/);
+  assert.match(checkRow(row("done", "handIn a=3"), tx("handin"), other).join(), /not HandIn/);
   assert.match(checkRow(row("done", "deploy"), tx("deploy"), other).join(), /not the deployTx/);
   // a window scoped to some other contract is not "HandIn-only"
   assert.match(describeTx(tx("relayWindow"), other).call, /^MsgOpenEVMWindow only 0x/);
   assert.match(checkRow(row("done", "MsgRegisterPQCKeyV2"), tx("register"), { ...d, teacher: "qor1else" }).join(), /not the teacher or the relay/);
+  // a row is one message: a tx with a second message tacked on fails
+  const two = tx("register"); two.tx.body.messages.push(two.tx.body.messages[0]);
+  assert.match(checkRow(row("done", "MsgRegisterPQCKeyV2"), two, d).join(), /2 messages/);
 });
 
 test("parseRows reads outcome, call and hash, and skips rows without a transaction", () => {

@@ -143,7 +143,15 @@ export function windowAdvice(w, gas, cmd) {
 }
 // The relay's window is "window relay"; the teacher's (for commands) is "window scoped".
 const windowCmd = async (acc) => (existsSync(RELAY_ENV) && acc.cosmos === (await relay()).cosmos ? "window relay" : "window scoped");
-const windowProblem = async (acc, gas) => windowAdvice(await windowStatus(acc).catch(() => null), gas, await windowCmd(acc));
+/**
+ * windowAdvice for this account, or null when its window can take the send. If the status query itself fails
+ * (flaky REST), also null: the send goes ahead and the chain gives the real answer.
+ */
+export async function windowProblem(acc, gas) {
+  let w;
+  try { w = await windowStatus(acc); } catch { return null; }
+  return windowAdvice(w, gas, await windowCmd(acc));
+}
 
 /** Open an EVM window: `blocks` long, `maxTxs` sends of up to `gas` each, plus `qor` of value; `targets` scopes it. */
 export async function openWindow(acc, { targets, maxTxs, blocks, gas = 1_600_000n, qor = 0 }) {
@@ -169,8 +177,9 @@ async function settle(hash) {
 }
 
 /**
- * Send an EVM call from `acc` inside its open window. No preflight: a doomed call still lands on chain (code 0,
- * ethereumTxFailed), which is what the drills want. `gas` defaults to the estimate plus 30%.
+ * Send an EVM call from `acc` inside its open window. With no `gas`, a dry run (estimate plus 30%) comes first
+ * and a doomed call is refused for no fee; with `gas` there is no dry run, so a doomed call still lands on chain
+ * (code 0, ethereumTxFailed), which is what the drills want. Either way the window is checked first.
  * Returns { ok, tx (native hash), evmTx, reason, logs }.
  */
 export async function sendEvm(acc, { to, data, gas }) {
