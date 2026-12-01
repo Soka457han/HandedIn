@@ -30,7 +30,7 @@ import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import {
   CHAIN_ID, REST, EXPLORER, RECEIPTS, DIR, TEACHER_ENV, RELAY_ENV, TEACHER_SIGN, STUDENTS, pub, artifact,
   teacher, relay, deployment, saveDeployment, contractAddress, nativeSender, balanceQor, broadcast,
-  openWindow, windowStatus, sendEvm, deployHandIn, dryRun,
+  openWindow, windowStatus, sendEvm, deployHandIn, dryRun, txEvents,
 } from "./chain.mjs";
 import { keysFromSeed, keyHash, signCommand, signHandIn } from "./signer.mjs";
 import { smartQuery, receiptList, findReceipt } from "./receipts.mjs";
@@ -117,6 +117,7 @@ const cmds = {
       const pop = signProofOfPossession({ chainId: CHAIN_ID, account: acc.cosmos, keypair: acc.pqc });
       const msg = buildRegisterPqcKeyMsg(acc.cosmos, { pqcKeypair: acc.pqc, proofOfPossession: pop });
       const res = await broadcast(acc, [msg], "register ML-DSA-87 key", "classical");
+      if (!res.code) await txEvents(res.transactionHash); // throws unless it is in a block with code 0
       console.log(res.code === 0 ? `${n}: ML-DSA-87 key registered  ${EXPLORER}${res.transactionHash}` : `${n}: REFUSED code ${res.code}: ${res.rawLog}`);
       if (res.code) process.exitCode = 1;
     }

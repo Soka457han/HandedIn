@@ -85,13 +85,18 @@ export async function broadcast(acc, messages, memo, mode = "hybrid") {
   } finally { transport.disconnect(); }
 }
 
+/** Wait until a native tx is in a block: { code, rawLog, events }. Throws if it failed there or never showed up. */
 export async function txEvents(hash) {
   for (let i = 0; i < 20; i++) {
     const t = await getJson(`/cosmos/tx/v1beta1/txs/${hash}`);
-    if (t) return t.tx_response.events;
+    if (t) {
+      const { code, raw_log: rawLog, events } = t.tx_response;
+      if (code) throw new Error(`tx ${hash} failed in its block: code ${code}: ${rawLog}`);
+      return { code, rawLog, events };
+    }
     await new Promise((s) => setTimeout(s, 3000));
   }
-  return [];
+  throw new Error(`tx ${hash} is not in a block after 60 s; look it up at ${EXPLORER}${hash}`);
 }
 
 /** The native transaction that carried an EVM transaction: the explorer looks transactions up by native hash. */
@@ -123,6 +128,23 @@ export async function dryRun(from, to, data) {
 
 export const windowStatus = (acc) => evmWindowStatus({ rest: REST, address: acc.cosmos });
 
+/**
+ * Why a window can't admit a send of `gas`, with the command that fixes it; null if it can. Pure.
+ * `w` is evmWindowStatus's result; `cmd` the handin.mjs window command for this account.
+ */
+export function windowAdvice(w, gas, cmd) {
+  const fix = `: run "node handin.mjs ${cmd}"`;
+  if (!w?.found) return `no EVM window is open${fix}`;
+  if (!w.live || w.remainingBlocks <= 0n) return `the EVM window has expired${fix}`;
+  if (w.remainingTxs <= 0n) return `the EVM window is used up${fix}`;
+  const need = evmWindowCost({ gas: BigInt(gas), maxFeePerGas: FEE_CAP });
+  if (w.remainingValue < need) return `the EVM window has ${w.remainingValue} uqor left, this send needs up to ${need}${fix}`;
+  return null;
+}
+// The relay's window is "window relay"; the teacher's (for commands) is "window scoped".
+const windowCmd = async (acc) => (existsSync(RELAY_ENV) && acc.cosmos === (await relay()).cosmos ? "window relay" : "window scoped");
+const windowProblem = async (acc, gas) => windowAdvice(await windowStatus(acc).catch(() => null), gas, await windowCmd(acc));
+
 /** Open an EVM window: `blocks` long, `maxTxs` sends of up to `gas` each, plus `qor` of value; `targets` scopes it. */
 export async function openWindow(acc, { targets, maxTxs, blocks, gas = 1_600_000n, qor = 0 }) {
   const perTx = evmWindowCost({ gas: BigInt(gas), maxFeePerGas: FEE_CAP });
@@ -132,7 +154,8 @@ export async function openWindow(acc, { targets, maxTxs, blocks, gas = 1_600_000
     ...(targets ? { allowedTargets: targets } : {}),
   });
   const res = await broadcast(acc, [msg], targets ? `open EVM window (${targets.join(",")} only)` : "open EVM window");
-  if (!res.code) await txEvents(res.transactionHash); // opening advances the EVM nonce: wait until it is in a block
+  // Opening advances the EVM nonce, so wait until it is in a block; this also throws if it failed there.
+  if (!res.code) await txEvents(res.transactionHash);
   return res;
 }
 
@@ -156,9 +179,15 @@ export async function sendEvm(acc, { to, data, gas }) {
     if (d.reason) return { ok: false, by: "dry run (no fee)", reason: d.reason };
     gas = (d.gas * 13n) / 10n;
   }
+  // A send the window can't admit is rejected before inclusion anyway: say so plainly, for no fee.
+  const problem = await windowProblem(acc, gas);
+  if (problem) return { ok: false, by: "window check (no fee)", reason: problem };
   let hash;
   try { hash = await wallet(acc).sendTransaction({ to, data, gas: BigInt(gas), maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: 12_500_000_000n }); }
-  catch (e) { return { ok: false, by: "chain (rejected before inclusion)", reason: why(e) }; }
+  catch (e) {
+    const hint = await windowProblem(acc, gas);
+    return { ok: false, by: "chain (rejected before inclusion)", reason: `${why(e)}${hint ? ` | ${hint}` : ""}` };
+  }
   const { r, tx, evmTx } = await settle(hash);
   if (r.status === "success") return { ok: true, tx, evmTx, logs: r.logs, gasUsed: r.gasUsed };
   // The chain reports only "execution reverted"; replay the call (free) to name HandIn's error.
