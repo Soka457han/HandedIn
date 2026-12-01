@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { network } from "hardhat";
-import { encodeAbiParameters, encodePacked, keccak256, stringToHex, type Hex } from "viem";
+import { encodeAbiParameters, encodePacked, keccak256, stringToHex, hexToString, type Hex } from "viem";
 
 const PQC_VERIFY = "0x0000000000000000000000000000000000000a01";
 const PQC_KEYS = "0x0000000000000000000000000000000000000a02";
@@ -100,5 +100,92 @@ describe("HandIn teacher commands", async () => {
     assert.equal(await b.read.counter(), 1n);
     await viem.assertions.revertWithCustomError(
       b.write.executeCrossVMCall([0, "x", stringToHex('{"fail":{}}')]), b, "NativeRefused");
+  });
+
+  describe("student hand-ins", () => {
+    const STUDENT = "0xabcdef01" as Hex;
+    const FILE = keccak256("0x1234");
+    const sHash = keccak256(STUDENT);
+    const studentSig = async (id: bigint, file: Hex, key: Hex = STUDENT) =>
+      mockSig(key, await hand.read.handInMessage([id, file, keccak256(key), await hand.read.studentNonce([keccak256(key)])]));
+    const handIn = async (id: bigint, file: Hex = FILE, key: Hex = STUDENT) =>
+      hand.write.handIn([id, file, key, await studentSig(id, file, key)]);
+    const lastPayload = async () => (await viem.getContractAt("MockBridge", BRIDGE)).read.lastPayload();
+
+    beforeEach(async () => {
+      await cmd(Op.Open, openArgs(3n, (await now()) + 3600n));
+      await cmd(Op.Enrol, hashArg(sHash));
+    });
+
+    it("an enrolled student hands in on time", async () => {
+      const before = await lastPayload();
+      const txHash = await handIn(3n);
+      const [ev] = await pub.getContractEvents({ address: hand.address, abi: hand.abi, eventName: "HandedIn", fromBlock: (await pub.getTransactionReceipt({ hash: txHash })).blockNumber });
+      assert.deepEqual([ev.args.id, ev.args.who, ev.args.fileHash, ev.args.wallet], [3n, sHash, FILE, false]);
+      assert.equal(hexToString(ev.args.nativeReply!).startsWith('{"id":'), true);
+      const note = `HANDIN a=3 k=${sHash.slice(2, 18)} h=${FILE.slice(2)}`;
+      assert.equal(hexToString(await lastPayload()), `{"record":{"note":"${note}"}}`);
+      assert.notEqual(await lastPayload(), before);
+      assert.equal(await hand.read.studentNonce([sHash]), 1n);
+    });
+
+    it("the note fits the Native limit", async () => {
+      const n = await hand.read.note([2n ** 64n - 1n, keccak256("0x78"), keccak256("0x79"), false]);
+      assert.ok(n.length <= 140);
+      assert.ok((await hand.read.note([1n, sHash, FILE, true])).includes(" w="));
+    });
+
+    it("a late hand-in changes nothing", async () => {
+      await handIn(3n);
+      const before = await lastPayload();
+      await test.increaseTime({ seconds: 7200 });
+      await test.mine({ blocks: 1 });
+      await viem.assertions.revertWithCustomError(handIn(3n), hand, "TooLate");
+      assert.equal(await hand.read.studentNonce([sHash]), 1n);
+      assert.equal(await lastPayload(), before);
+    });
+
+    it("a closed (never opened) assignment refuses", async () => {
+      await viem.assertions.revertWithCustomError(handIn(99n), hand, "Closed");
+    });
+
+    it("a forged student signature fails", async () => {
+      // an enrolled key, so the call reaches pqcVerify; the signature is wrong
+      await viem.assertions.revertWithCustomError(
+        hand.write.handIn([3n, FILE, STUDENT, keccak256("0xdead")]), hand, "BadStudentSignature");
+      // a signature by a different key over the right message also fails
+      await viem.assertions.revertWithCustomError(
+        hand.write.handIn([3n, FILE, STUDENT, await studentSig(3n, FILE, "0xbad")]), hand, "BadStudentSignature");
+    });
+
+    it("a replayed signature fails", async () => {
+      const sig = await studentSig(3n, FILE);
+      await hand.write.handIn([3n, FILE, STUDENT, sig]);
+      await viem.assertions.revertWithCustomError(hand.write.handIn([3n, FILE, STUDENT, sig]), hand, "BadStudentSignature");
+      await cmd(Op.Open, openArgs(4n, (await now()) + 3600n));
+      const other = await studentSig(4n, FILE);
+      await viem.assertions.revertWithCustomError(hand.write.handIn([3n, FILE, STUDENT, other]), hand, "BadStudentSignature");
+      await handIn(3n); // a fresh signature (nonce 1) still works: re-hand-in before the deadline
+      assert.equal(await hand.read.studentNonce([sHash]), 2n);
+    });
+
+    it("an unenrolled key is refused, except in a self-enrol class", async () => {
+      const stranger = "0x5eed" as Hex;
+      await viem.assertions.revertWithCustomError(handIn(3n, FILE, stranger), hand, "NotEnrolled");
+      await cmd(Op.Open, openArgs(5n, (await now()) + 3600n, true));
+      await handIn(5n, FILE, stranger);
+      assert.equal(await hand.read.studentNonce([keccak256(stranger)]), 1n);
+    });
+
+    it("a Native refusal undoes the EVM side", async () => {
+      await viem.assertions.revertWithCustomError(hand.write.drillNativeRefuses(), hand, "BridgeCallFailed");
+      assert.equal(await hand.read.drills(), 0n);
+    });
+
+    it("a forged deadline extension fails (right teacher key, wrong signature)", async () => {
+      const args = extendArgs(3n, (await now()) + 99999n);
+      await viem.assertions.revertWithCustomError(
+        hand.write.command([Op.Extend, args, KEY, keccak256("0xdead")]), hand, "BadTeacherSignature");
+    });
   });
 });

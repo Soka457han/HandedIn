@@ -22,12 +22,27 @@ contract HandIn {
     mapping(bytes32 => bool) public enrolled;
     mapping(address => bool) public enrolledWallet;
 
+    // pattern from qorechain/build-before-qday workshop-3/02-cross-vm, MIT
+    address internal constant BRIDGE = 0x0000000000000000000000000000000000000901;
+    uint8 internal constant NATIVE = 1;
+
+    mapping(bytes32 => uint256) public studentNonce;
+    uint256 public drills;
+
     event Command(Op indexed op, uint256 nonce);
+    event HandedIn(uint64 indexed id, bytes32 indexed who, bytes32 indexed fileHash, bool wallet, bytes nativeReply);
 
     error BadTeacherSignature();
     error UnknownAssignment();
     error AlreadyOpen();
     error BadDeadline();
+    error NotEnrolled();
+    error Closed();
+    error TooLate();
+    error BadStudentSignature();
+    error BridgeCallFailed(bytes reason);
+    error BridgeNotActive();
+    error BadNote();
 
     constructor(bytes32 teacherKeyHash_, string memory receipts_) {
         teacherKeyHash = teacherKeyHash_;
@@ -66,5 +81,76 @@ contract HandIn {
             teacherKeyHash = abi.decode(args, (bytes32));
         }
         emit Command(op, n);
+    }
+
+    function handInMessage(uint64 id, bytes32 fileHash, bytes32 keyHash, uint256 n) public view returns (bytes memory) {
+        return abi.encodePacked("HandedIn:handin:v1", block.chainid, address(this), id, fileHash, keyHash, n);
+    }
+
+    function handIn(uint64 id, bytes32 fileHash, bytes calldata pubkey, bytes calldata sig)
+        external returns (bytes memory reply)
+    {
+        Assignment memory a = assignments[id];
+        if (!a.open) revert Closed();
+        if (block.timestamp > a.deadline) revert TooLate();
+        bytes32 k = keccak256(pubkey);
+        if (!enrolled[k] && !a.selfEnrol) revert NotEnrolled();
+        uint256 n = studentNonce[k];
+        if (!PQC_VERIFY.pqcVerify(pubkey, sig, handInMessage(id, fileHash, k, n))) revert BadStudentSignature();
+        studentNonce[k] = n + 1;
+        reply = _receipt(id, k, fileHash, false);
+    }
+
+    /// Demo: the Native contract refuses, so the whole transaction (including `drills`) rolls back.
+    function drillNativeRefuses() external {
+        drills++;
+        _callNative(bytes('{"fail":{}}'));
+    }
+
+    function note(uint64 id, bytes32 who, bytes32 fileHash, bool wallet) public pure returns (string memory) {
+        return string.concat(
+            "HANDIN a=", _dec(id), wallet ? " w=" : " k=", _hex(who, 16), " h=", _hex(fileHash, 64)
+        );
+    }
+
+    function _receipt(uint64 id, bytes32 who, bytes32 fileHash, bool wallet) private returns (bytes memory reply) {
+        bytes memory n = bytes(note(id, who, fileHash, wallet));
+        _checkNote(n);
+        reply = _callNative(bytes(string.concat('{"record":{"note":"', string(n), '"}}')));
+        emit HandedIn(id, who, fileHash, wallet, reply);
+    }
+
+    function _callNative(bytes memory payload) private returns (bytes memory) {
+        (bool ok, bytes memory ret) =
+            BRIDGE.call(abi.encodeWithSignature("executeCrossVMCall(uint8,string,bytes)", NATIVE, receipts, payload));
+        if (!ok) revert BridgeCallFailed(ret);
+        if (ret.length == 0) revert BridgeNotActive();
+        if (ret.length >= 64 && uint256(bytes32(ret)) == 32) return abi.decode(ret, (bytes));
+        return ret;
+    }
+
+    function _checkNote(bytes memory n) private pure {
+        if (n.length == 0 || n.length > 140) revert BadNote();
+        for (uint256 i; i < n.length; ++i) {
+            bytes1 b = n[i];
+            if (b < 0x20 || b > 0x7e || b == '"' || b == "\\") revert BadNote();
+        }
+    }
+
+    function _dec(uint256 v) private pure returns (string memory) {
+        if (v == 0) return "0";
+        uint256 len; for (uint256 t = v; t != 0; t /= 10) len++;
+        bytes memory b = new bytes(len);
+        while (v != 0) { b[--len] = bytes1(uint8(48 + v % 10)); v /= 10; }
+        return string(b);
+    }
+
+    function _hex(bytes32 v, uint256 chars) private pure returns (string memory) {
+        bytes memory out = new bytes(chars);
+        for (uint256 i; i < chars; ++i) {
+            uint8 nib = uint8(v[i / 2]) >> (i % 2 == 0 ? 4 : 0) & 0xf;
+            out[i] = bytes1(nib < 10 ? 48 + nib : 87 + nib);
+        }
+        return string(out);
     }
 }

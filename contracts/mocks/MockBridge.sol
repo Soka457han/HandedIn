@@ -13,7 +13,7 @@ contract MockBridge {
     function executeCrossVMCall(uint8, string calldata, bytes calldata payload) external returns (bytes memory) {
         if (keccak256(payload) == keccak256(bytes('{"fail":{}}'))) revert NativeRefused();
         lastPayload = payload;
-        return abi.encode(bytes(string.concat('{"id":', _str(++counter), "}")));
+        return bytes(string.concat('{"id":', _str(++counter), "}"));
     }
 
     function _str(uint256 v) private pure returns (string memory) {
