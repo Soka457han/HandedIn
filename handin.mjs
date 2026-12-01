@@ -130,12 +130,12 @@ const cmds = {
       return;
     }
     const plans = {
-      open: [teacher, { maxTxs: 2, blocks: 600, gas: 2_000_000n }],
-      scoped: [teacher, { targets: [contractAddress()], maxTxs: 10, blocks: 1200, gas: COMMAND_GAS }],
-      relay: [relay, { targets: [contractAddress()], maxTxs: 16, blocks: 1200, gas: HANDIN_GAS }],
+      open: () => [teacher, { maxTxs: 2, blocks: 600, gas: 2_000_000n }],
+      scoped: () => [teacher, { targets: [contractAddress()], maxTxs: 10, blocks: 1200, gas: COMMAND_GAS }],
+      relay: () => [relay, { targets: [contractAddress()], maxTxs: 16, blocks: 1200, gas: HANDIN_GAS }],
     };
     if (!plans[mode]) throw new Error("window open|scoped|relay|status");
-    const [who, opts] = plans[mode];
+    const [who, opts] = plans[mode]();
     const res = await openWindow(await who(), opts);
     if (res.code) { console.log(`REFUSED code ${res.code}: ${res.rawLog}`); process.exitCode = 1; return; }
     console.log(`${mode} window opened${opts.targets ? ` for ${opts.targets[0]} only` : ""}: ${opts.blocks} blocks, ${opts.maxTxs} txs  ${EXPLORER}${res.transactionHash}`);
@@ -195,7 +195,9 @@ const cmds = {
     } else if (kind === "forged-student") {
       show(await handIn(args[0], args[1], asName(args), { forged: true, gas: COMMAND_GAS }), `relay hands in ${args[1]} as ${asName(args)} with a forged signature`);
     } else if (kind === "late") {
+      const count = await smartQuery(REST, RECEIPTS, { count: {} });
       show(await handIn(args[0], args[1], asName(args), { gas: 400_000n }), `${asName(args)} hands in ${args[1]} after the deadline`);
+      console.log(`      Native count ${count.count} -> ${(await smartQuery(REST, RECEIPTS, { count: {} })).count} (unchanged = no receipt)`);
     } else if (kind === "native-refuses") {
       const [drills, count] = await Promise.all([read("drills"), smartQuery(REST, RECEIPTS, { count: {} })]);
       show(await sendEvm(R, { to, data: call("drillNativeRefuses", []), gas: 1_200_000n }), "drillNativeRefuses (Native side refuses)");

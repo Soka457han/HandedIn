@@ -106,10 +106,12 @@ export async function nativeHash(evmHash) {
   return null;
 }
 
+// BridgeCallFailed carries the bridge's own Error(string): show its text, not its hex.
+const inner = (a) => { try { return /^0x08c379a0/.test(a) ? JSON.stringify(decodeErrorResult({ abi: [], data: a }).args[0]) : String(a); } catch { return String(a); } };
 /** Name a HandIn revert in words, e.g. "TooLate()"; otherwise the text as is. */
 export function handInError(text) {
   const data = String(text).match(/0x[0-9a-fA-F]{8,}/g)?.find((h) => h.length % 2 === 0);
-  if (data) { try { const e = decodeErrorResult({ abi: artifact().abi, data }); return `${e.errorName}(${(e.args ?? []).map(String).join(", ")})`; } catch { /* not ours */ } }
+  if (data) { try { const e = decodeErrorResult({ abi: artifact().abi, data }); return `${e.errorName}(${(e.args ?? []).map(inner).join(", ")})`; } catch { /* not ours */ } }
   return String(text);
 }
 

@@ -1,0 +1,17 @@
+{
+  "network": "qorechain-diana",
+  "evmChainId": 9800,
+  "contract": "0xb697e84a48022dcb5dff179ca9cd8e846601efa2",
+  "deployTx": "6DB143E0911BE102265882646899C0A2666A47FB1DCBDDAEE1D9BB0AD23CFFBC",
+  "deployEvmTx": "0x2280ac4e30777ab48ef27f34fa21765af025fa9141842a416f0d64086f56487f",
+  "deployBlock": 11097356,
+  "teacherKeyHash": "0x54e39c5dce8d0780b8f0783863c731c77ce2d957e499c4aea45f88bdb331a536",
+  "receipts": "qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8",
+  "teacher": "qor1ysapcwpcfn8h9967urv0d97e5t9w0gfafuaanx",
+  "relay": "qor1xvduy3p7e0qe7c3x9v7mr83ms8wkxg2s48mqzq",
+  "nativeSender": "qor1k6t7sjjgqgkukh0lz7w2nnvws3nqrmaz4fdjwv",
+  "demo": {
+    "openId": 100,
+    "closedId": 101
+  }
+}
