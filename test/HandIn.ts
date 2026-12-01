@@ -110,6 +110,15 @@ describe("HandIn teacher commands", async () => {
       mockSig(key, await hand.read.handInMessage([id, file, keccak256(key), await hand.read.studentNonce([keccak256(key)])]));
     const handIn = async (id: bigint, file: Hex = FILE, key: Hex = STUDENT) =>
       hand.write.handIn([id, file, key, await studentSig(id, file, key)]);
+    // With an explicit gas limit viem skips its simulation, so Hardhat mines the transaction; it then
+    // throws on the revert, and the receipt in the latest block must say "reverted".
+    const minedRevert = async (send: () => Promise<Hex>) => {
+      const before = await pub.getBlockNumber();
+      await assert.rejects(send);
+      const block = await pub.getBlock({ includeTransactions: false });
+      assert.equal(block.number, before + 1n);
+      assert.equal((await pub.getTransactionReceipt({ hash: block.transactions[0] })).status, "reverted");
+    };
     const lastPayload = async () => (await viem.getContractAt("MockBridge", BRIDGE)).read.lastPayload();
 
     beforeEach(async () => {
@@ -137,12 +146,16 @@ describe("HandIn teacher commands", async () => {
 
     it("a late hand-in changes nothing", async () => {
       await handIn(3n);
-      const before = await lastPayload();
+      const b = await viem.getContractAt("MockBridge", BRIDGE);
+      const [payload, counter] = [await lastPayload(), await b.read.counter()];
       await test.increaseTime({ seconds: 7200 });
       await test.mine({ blocks: 1 });
-      await viem.assertions.revertWithCustomError(handIn(3n), hand, "TooLate");
+      const late = keccak256("0x99"); // a different file, so a leaked receipt would change the payload
+      await viem.assertions.revertWithCustomError(handIn(3n, late), hand, "TooLate");
+      await minedRevert(async () => hand.write.handIn([3n, late, STUDENT, await studentSig(3n, late)], { gas: 3_000_000n }));
       assert.equal(await hand.read.studentNonce([sHash]), 1n);
-      assert.equal(await lastPayload(), before);
+      assert.equal(await lastPayload(), payload);
+      assert.equal(await b.read.counter(), counter);
     });
 
     it("a closed (never opened) assignment refuses", async () => {
@@ -179,6 +192,7 @@ describe("HandIn teacher commands", async () => {
 
     it("a Native refusal undoes the EVM side", async () => {
       await viem.assertions.revertWithCustomError(hand.write.drillNativeRefuses(), hand, "BridgeCallFailed");
+      await minedRevert(() => hand.write.drillNativeRefuses({ gas: 3_000_000n }));
       assert.equal(await hand.read.drills(), 0n);
     });
 
