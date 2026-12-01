@@ -3,7 +3,7 @@
 ## Before you record
 
 - Target length 2:30, hard limit 3:00. Record the live site (`https://<vercel-url>`) with your voice over it.
-- Fill in the two bracketed lines below. For `[STAT: …]` I searched and found only forum threads, no survey with a number. If you find a sourced number, say the source out loud and put its URL in the video description. If not, cut that section and start the problem at 0:10.
+- Fill in the two bracketed lines below. For `[STAT: …]`, a search turned up only forum threads, no survey with a number. If you find a sourced number, say the source out loud and put its URL in the video description. If not, cut that section and start the problem at 0:10.
 - Spoken words are in quotes. Read it aloud once with a timer, and cut words, not steps, if it runs over 2:45.
 - In the description, link the live site, the repo (https://github.com/Soka457han/HandedIn) and any stat source.
 

@@ -27,7 +27,7 @@ Students hand in work and are later told "I never got it" or "it was late". The 
 
 Handed In gives the student a public receipt that can't be backdated, and nobody can forge one that Verify accepts. The browser signs the file's sha256 with a post-quantum ML-DSA-87 key, and the file never leaves the computer. In one transaction, the HandIn contract on QoreChain's EVM side checks the signature, the class list and the deadline, then writes the receipt into a Native contract with no admin. If the Native side refuses, the EVM side is undone too.
 
-Classical keys only pay fees. With the relay's or the teacher's classical key, you still can't hand in for a student or move a deadline. Anyone can verify a receipt from the file alone.
+Classical keys only pay fees. Holding one, even the relay's or the teacher's, doesn't let you hand in for a student or move a deadline. Anyone can verify a receipt from the file alone.
 
 Live demo: https://<vercel-url>
 ```
