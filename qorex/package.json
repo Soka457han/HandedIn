@@ -1,0 +1,25 @@
+{
+  "name": "handed-in-qorex",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Handed In from a QoreX wallet: Vite + React + wagmi + RainbowKit. Builds into ../web/qorex (committed), so the site needs no build step for it.",
+  "license": "MIT",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@qorechain/evm": "0.14.0",
+    "@qorechain/qorex-rainbowkit": "0.1.0",
+    "@rainbow-me/rainbowkit": "2.2.11",
+    "@tanstack/react-query": "5.107.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "viem": "2.53.1",
+    "wagmi": "2.19.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.7.0",
+    "vite": "5.4.21"
+  }
+}

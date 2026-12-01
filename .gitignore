@@ -5,3 +5,4 @@ dist
 .env
 .superpowers
 web/student.js
+qorex/node_modules

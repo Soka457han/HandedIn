@@ -3,10 +3,10 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { keysFromSeed, keyHash, signHandIn } from "./signer.mjs";
+import { hashFile } from "./file-hash.mjs";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "handedin.studentSeed.v1";
-const MAX = 200 * 1024 * 1024, CHUNK = 4 * 1024 * 1024;
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const randomSeed = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 const utc = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : "");
@@ -25,18 +25,6 @@ function loadKey() {
   const k = keyHash(keys.publicKey);
   $("fp").textContent = `k=${k.slice(2, 18)}`;
   if (!persisted) $("fp-note").textContent = "This browser won't save it, so it lasts until you close the tab.";
-}
-
-// ---- sha256 in 4 MB pieces, so a big file never sits in memory at once.
-async function hashFile(file, progress) {
-  if (file.size === 0) throw new Error("That file is empty. Pick the file with your work in it.");
-  if (file.size > MAX) throw new Error(`That file is ${(file.size / 1048576).toFixed(0)} MB. This demo takes files up to 200 MB.`);
-  const h = sha256.create();
-  for (let at = 0; at < file.size; at += CHUNK) {
-    h.update(new Uint8Array(await file.slice(at, at + CHUNK).arrayBuffer()));
-    progress(Math.min(100, Math.round(((at + CHUNK) / file.size) * 100)));
-  }
-  return `0x${bytesToHex(h.digest())}`;
 }
 
 async function api(path, body) {
