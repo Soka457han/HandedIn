@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { findReceipt, smartQuery } from "../receipts.mjs";
+import { findReceipt, smartQuery, receiptList } from "../receipts.mjs";
 
 const receipts = JSON.parse(readFileSync(new URL("./fixtures/latest.json", import.meta.url), "utf8"));
 const ours = receipts[1].sender;
@@ -17,6 +17,13 @@ test("findReceipt returns null for an unknown hash and the newest of our own mat
   assert.equal(findReceipt(receipts, { fileHash: `0x${"ab".repeat(32)}`, sender: ours }), null);
   const again = { id: 50, sender: ours, note: receipts[1].note, height: 1 };
   assert.equal(findReceipt([...receipts, again], { fileHash, sender: ours }).id, 50);
+});
+
+test("receiptList unwraps the live {receipts:[...]} reply and passes a bare array through", () => {
+  // shape seen on qorechain-diana 2026-12-01: {"receipts":[{"id":91,...}]}, ids are JSON numbers
+  assert.deepEqual(receiptList({ receipts }), receipts);
+  assert.deepEqual(receiptList(receipts), receipts);
+  assert.deepEqual(receiptList(null), []);
 });
 
 test("findReceipt does not match an h= that only shares a prefix", () => {
