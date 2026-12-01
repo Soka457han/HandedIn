@@ -20,7 +20,7 @@ const handIn = (nonce = 0n, keys = student, id = 100) => {
   const h = signHandIn(keys, { ...ctx, nonce }, id, fileHash);
   return { id: String(id), fileHash, pubkey: h.pubkey, sig: h.sig };
 };
-async function post(handler, body, ip) { const r = res(); await handler(req(body, ip), r); return r; }
+async function post(handler, body, ip, opts) { const r = res(); await handler(req(body, ip), r, opts); return r; }
 /** Stub the chain: `dry` is the dry run's answer; returns the list of sends. */
 function stub(dry, { nonce = 0n } = {}) {
   const sent = [];
@@ -128,15 +128,32 @@ test("every route answers 429 after 30 requests a minute from one address", asyn
   assert.equal((await post(handleVerify, { fileHash }, "198.51.100.11")).code, 200);
 });
 
-test("a send that outlasts the time budget answers 202 pending, and the send still finishes", async () => {
+test("a send that outlasts the time budget answers 202 pending and hands the send to waitUntil", async () => {
   stub({ gas: 1n });
   let finished = false;
   deps.budgetMs = 20;
   deps.send = async () => { await new Promise((s) => setTimeout(s, 80)); finished = true; return { ok: true, tx: "EF56", logs: [] }; };
-  const r = await post(handleHandIn, handIn(), "198.51.100.12");
+  const kept = [];
+  const r = await post(handleHandIn, handIn(), "198.51.100.12", { waitUntil: (p) => kept.push(p) });
   assert.equal(r.code, 202);
   assert.deepEqual(r.body, { ok: true, pending: true, fileHash });
-  assert.equal(finished, true, "the handler waits for the send after replying, so the function isn't cut off early");
+  assert.equal(kept.length, 1, "Vercel's waitUntil keeps the function alive after the 202");
+  assert.equal(finished, true, "the send still finishes");
+  // the drill's slow path does the same
+  deps.forgedTeacher = async () => { await new Promise((s) => setTimeout(s, 80)); return { ok: false, by: "chain", reason: "BadTeacherSignature()", tx: "CD34" }; };
+  const d = await post(handleDrill, { kind: "forged-teacher" }, "198.51.100.12", { waitUntil: (p) => kept.push(p) });
+  assert.deepEqual([d.code, d.body, kept.length], [202, { ok: false, pending: true }, 2]);
+});
+
+test("verify passes an optional who through, and refuses a malformed one", async () => {
+  stub({ gas: 1n });
+  const asked = [];
+  deps.findHandIn = async (q) => { asked.push(q); return receipt; };
+  const who = `0x${"de".repeat(32)}`;
+  assert.equal((await post(handleVerify, { fileHash, who }, "198.51.100.17")).code, 200);
+  assert.equal((await post(handleVerify, { fileHash }, "198.51.100.17")).code, 200);
+  assert.deepEqual(asked, [{ fileHash, who }, { fileHash, who: undefined }]);
+  for (const bad of ["de43b8f6fa640e02", `0x${"de".repeat(31)}`, 7, null]) assert.equal((await post(handleVerify, { fileHash, who: bad }, "198.51.100.17")).code, 400);
 });
 
 test("relay sends run one at a time, while dry runs don't wait in the queue", async () => {

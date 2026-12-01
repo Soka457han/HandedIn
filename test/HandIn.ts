@@ -182,6 +182,14 @@ describe("HandIn teacher commands", async () => {
       assert.equal(await hand.read.studentNonce([sHash]), 2n);
     });
 
+    it("a valid signature replayed against a second HandIn fails", async () => {
+      const sig = await studentSig(3n, FILE);
+      hand = await deploy(); // same teacher key, assignment and roster: only the contract address differs
+      await cmd(Op.Open, openArgs(3n, (await now()) + 3600n));
+      await cmd(Op.Enrol, hashArg(sHash));
+      await viem.assertions.revertWithCustomError(hand.write.handIn([3n, FILE, STUDENT, sig]), hand, "BadStudentSignature");
+    });
+
     it("an unenrolled key is refused, except in a self-enrol class", async () => {
       const stranger = "0x5eed" as Hex;
       await viem.assertions.revertWithCustomError(handIn(3n, FILE, stranger), hand, "NotEnrolled");

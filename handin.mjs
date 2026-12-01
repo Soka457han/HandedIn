@@ -171,7 +171,8 @@ const cmds = {
     const fileHash = sha256(file), hit = await findHandIn({ fileHash });
     console.log(hit.found ? `Handed in: receipt #${hit.id} at block ${hit.height}: ${hit.note}` : `No receipt from Handed In for this file (sha256 ${fileHash.slice(2)})`);
     if (hit.found) console.log(`      assignment ${hit.assignment}, ${hit.time}  ${EXPLORER}${hit.tx}`);
-    else process.exitCode = 1;
+    if (hit.later) console.log(`      the first hand-in of this file; ${hit.later} later ${hit.later === 1 ? "copy" : "copies"}`);
+    if (!hit.found) process.exitCode = 1;
   },
   async drill(kind, ...args) {
     const R = await relay(), to = contractAddress();

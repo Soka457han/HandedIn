@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { StargateClient } from "@cosmjs/stargate";
+import { toBech32, fromHex } from "@cosmjs/encoding";
 import { createPublicClient, createWalletClient, defineChain, http, decodeErrorResult, decodeEventLog, encodeFunctionData, hexToString } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { EthNativeSigner, deriveUnifiedAccount, openEvmWindowMsg } from "@qorechain/sdk";
@@ -78,8 +79,13 @@ export const contractAddress = () => {
 };
 export const read = (fn, args) => pub.readContract({ address: contractAddress(), abi: abi(), functionName: fn, args });
 export const call = (functionName, args) => encodeFunctionData({ abi: abi(), functionName, args });
-/** The account the Native contract records as the receipt's sender; known after the first real hand-in. */
-export const nativeSender = () => deployment()?.nativeSender ?? null;
+/** An EVM address's account on the Native side (the same 20 bytes in bech32). */
+export const contractAccount = (evm) => toBech32("qor", fromHex(evm.slice(2)));
+/** The account the Native contract records as the receipt's sender: HandIn's own, unless deployments.json says otherwise. */
+export const nativeSender = () => {
+  const d = deployment();
+  return d?.nativeSender ?? (d?.contract ? contractAccount(d.contract) : null);
+};
 
 export async function getJson(path) {
   const r = await fetch(`${REST}${path}`);
@@ -337,18 +343,21 @@ export async function receiptFromLogs(logs, fileHash) {
 }
 
 /**
- * The newest Handed In receipt for a file's sha256 (optionally only for assignment `id` and student key hash `who`).
+ * The Handed In receipt for a file's sha256 (optionally only for assignment `id`). With only the file, the earliest
+ * good receipt, so a later copy of the same bytes can't hide the first hand-in; `later` counts the hand-ins of this
+ * file after it. With a student key hash or wallet `who`, that student's newest receipt.
  * It reads HandIn's HandedIn events, not the Native `latest` list (which keeps only the last 20 receipts from
  * anyone), then trusts the receipt only if the Native contract itself has it from HandIn's account.
- * { found: false } or { found: true, id, height, time, tx, evmTx, assignment, wallet, note }.
+ * { found: false } or { found: true, id, height, time, tx, evmTx, assignment, wallet, note, later }.
  */
 export async function findHandIn({ fileHash, id, who }) {
   const h = fileHash.toLowerCase(), k = who?.toLowerCase();
   const hits = (await handedInLogs()).filter((l) => l.args.fileHash.toLowerCase() === h
     && (id == null || l.args.id === BigInt(id)) && (!k || l.args.who.toLowerCase() === k));
-  for (const log of hits.reverse()) {
+  if (k) hits.reverse();
+  for (const [i, log] of hits.entries()) {
     const r = await checkReceipt(log, h);
-    if (r) return r;
+    if (r) return k ? r : { ...r, later: hits.length - 1 - i };
   }
   return { found: false };
 }

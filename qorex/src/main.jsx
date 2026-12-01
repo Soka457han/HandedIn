@@ -1,6 +1,6 @@
 // main.jsx - the QoreX page (/qorex/): a student hands in from their own QoreX wallet (HandIn.handInFromWallet).
 // The wallet setup (RainbowKit + wagmi + @qorechain/qorex-rainbowkit) is adapted from QoreChain's
-// workshop-1/02-qday-guestbook web app (MIT), github.com/qorechain/build-before-qday.
+// workshop-1/02-qday-guestbook web app, github.com/qorechain/build-before-qday (Apache-2.0; its files carry no other licence).
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectButton, RainbowKitProvider, connectorsForWallets, darkTheme, lightTheme } from "@rainbow-me/rainbowkit";
 import { qorechainTestnet, qorexWallet } from "@qorechain/qorex-rainbowkit";
@@ -11,6 +11,7 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 import { WagmiProvider, createConfig, http, useAccount, usePublicClient, useWriteContract } from "wagmi";
 import abi from "../../abi.json";
 import { hashFile } from "../../file-hash.mjs";
+import { walletWho } from "../../signer.mjs";
 import { NO_PQC_KEY, WindowDeclined, firstLine, isRejection, walletError } from "./messages.mjs";
 import { FEE_CAP, HANDIN_GAS, TIP, oneShotWindow, reusable } from "./window.mjs";
 
@@ -137,10 +138,10 @@ function App() {
     return { opened: true, note: null };
   }
 
-  /** The receipt from /api/verify; the log search can trail the chain by a few seconds. */
+  /** This wallet's receipt from /api/verify; the log search can trail the chain by a few seconds. */
   async function receipt(hash, tx) {
     for (let i = 0; i < 12; i++) {
-      const r = await api("/api/verify", { fileHash: hash });
+      const r = await api("/api/verify", { fileHash: hash, who: walletWho(address) });
       if (r.found && r.evmTx?.toLowerCase() === tx.toLowerCase()) return r;
       await sleep(5000);
     }

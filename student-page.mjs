@@ -40,6 +40,7 @@ const txLink = (tx) => (tx && !String(tx).startsWith("0x")
 function receiptCard(r, title) {
   return `<div class="card ok"><h3>${esc(title)}</h3>
     <p class="big">Receipt #${esc(r.id)}</p>
+    ${r.later ? `<p>First hand-in of this file; ${esc(r.later)} later ${r.later === 1 ? "copy" : "copies"}.</p>` : ""}
     <dl><dt>Assignment</dt><dd>${esc(r.assignment)}</dd><dt>Block</dt><dd>${esc(r.height)}</dd><dt>Time</dt><dd>${esc(utc(r.time))}</dd></dl>
     <p>Receipt #${esc(r.id)} is now in a Native contract nobody can edit.</p>
     <p>${txLink(r.tx)}</p>
@@ -86,14 +87,14 @@ async function signAndSend(id, fileHash, signer = keys) {
 
 /** The server answered "still sending" (a slow block): ask Verify every 5 s, for up to 2 minutes, for this key's receipt. */
 async function waitForReceipt(fileHash) {
-  const mine = `k=${keyHash(keys.publicKey).slice(2, 18)} `;
-  working("hand-result", "Sent. The chain is slow right now; waiting for the receipt…");
+  const who = keyHash(keys.publicKey);
+  working("hand-result", "Sending… this can take a minute. Your receipt will appear here, or check Verify.");
   for (let i = 0; i < 24; i++) {
     await new Promise((s) => setTimeout(s, 5000));
-    const r = await api("/api/verify", { fileHash });
-    if (r.found && r.note?.includes(mine)) return { ok: true, tx: r.tx, receipt: r };
+    const r = await api("/api/verify", { fileHash, who });
+    if (r.found) return { ok: true, tx: r.tx, receipt: r };
   }
-  return { error: "It was sent, but the receipt hasn't shown up yet. Try Verify with the same file in a few minutes." };
+  return { error: "No receipt has shown up yet. Check Verify with the same file in a few minutes." };
 }
 
 async function handIn(late) {
@@ -125,7 +126,7 @@ async function verify(file) {
 
 // ---- Stolen-key drill
 async function drillStudent() {
-  if (busy) return;
+  if (busy || !ST) return;
   setBusy(true);
   working("drill-result", "Sending a hand-in as you, signed by a key the thief made up…");
   try {
@@ -136,12 +137,12 @@ async function drillStudent() {
   finally { setBusy(false); }
 }
 async function drillTeacher() {
-  if (busy) return;
+  if (busy || !ST) return;
   setBusy(true);
   working("drill-result", "Sending a forged \"extend the deadline\" from the relay's account. It lands on chain, so this takes about 20 seconds…");
   try {
     const r = await api("/api/drill", { kind: "forged-teacher" });
-    show("drill-result", resultCard(r.pending ? { error: "It was sent, but the chain is slow right now. The refusal will show on the relay's account in the explorer in a minute." } : r));
+    show("drill-result", resultCard(r.pending ? { error: "Sending… this can take a minute. The refusal will show on the relay's account in the explorer." } : r));
   }
   catch (e) { show("drill-result", resultCard({ error: e.message })); }
   finally { setBusy(false); }

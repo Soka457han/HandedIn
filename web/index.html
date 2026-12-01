@@ -110,8 +110,8 @@
     <h2>Try to cheat</h2>
     <p>Pretend you stole the relay's and the teacher's normal keys, so you can send any transaction they can. The contract still wants post-quantum signatures, and those keys you don't have.</p>
     <div class="row">
-      <button class="act" id="drill-student">Hand in as this student, forged</button>
-      <button class="act alt" id="drill-teacher">Move the deadline, forged</button>
+      <button class="act" id="drill-student" disabled>Hand in as this student, forged</button>
+      <button class="act alt" id="drill-teacher" disabled>Move the deadline, forged</button>
     </div>
     <p class="small">First button: a hand-in to assignment 100 with your public key but a signature from a key made up on the spot (your picked file, or the thief's own). The chain refuses it in a free dry run.<br>
       Second button: the relay's account sends "extend assignment 101 by a day" with the teacher's real public key and a made-up signature. It is sent for real, so the refusal is a transaction you can open on the explorer.</p>

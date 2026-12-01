@@ -20,11 +20,11 @@ let n = 0;
 const fresh = () => import(`../chain.mjs?test=${++n}`);
 
 /** A HandedIn log as the RPC returns it, whose nativeReply names Native receipt `id`. */
-function rawLog({ id, block, h = fileHash }) {
+function rawLog({ id, block, h = fileHash, w = who }) {
   return {
     address: D.contract, blockHash: `0x${"11".repeat(32)}`, blockNumber: toHex(block), logIndex: "0x0", removed: false,
     transactionHash: `0x${id.toString(16).padStart(64, "0")}`, transactionIndex: "0x0",
-    topics: encodeEventTopics({ abi: ABI, eventName: "HandedIn", args: { id: 100n, who, fileHash: h } }),
+    topics: encodeEventTopics({ abi: ABI, eventName: "HandedIn", args: { id: 100n, who: w, fileHash: h } }),
     data: encodeAbiParameters([{ type: "bool" }, { type: "bytes" }], [false, stringToHex(JSON.stringify({ id }))]),
   };
 }
@@ -80,18 +80,39 @@ test("verify refuses a receipt whose note lacks this file's h=", async (t) => {
   assert.deepEqual(await findHandIn({ fileHash }), { found: false });
 });
 
-test("verify returns the newest good receipt and skips a newer look-alike", async (t) => {
+test("verify returns the earliest good receipt for a file, counts later copies, and skips a look-alike", async (t) => {
   t.after(() => { globalThis.fetch = real; });
   const { findHandIn } = await fresh();
-  const chain = { latest: START + 100n, logs: [rawLog({ id: 5, block: START + 10n }), rawLog({ id: 6, block: START + 20n })], receipts: { 5: receipt(5), 6: receipt(6) } };
+  const copier = `0x${"77".repeat(32)}`;
+  const chain = { latest: START + 100n, logs: [rawLog({ id: 5, block: START + 10n }), rawLog({ id: 6, block: START + 20n, w: copier })], receipts: { 5: receipt(5), 6: receipt(6) } };
   stubChain(chain);
   const hit = await findHandIn({ fileHash });
-  assert.deepEqual([hit.found, hit.id, hit.assignment, hit.tx, hit.time], [true, 6, 100, "NATIVE", "2025-12-01T14:40:00.000Z"]);
+  assert.deepEqual([hit.found, hit.id, hit.later, hit.assignment, hit.tx, hit.time], [true, 5, 1, 100, "NATIVE", "2025-12-01T14:40:00.000Z"]);
   // a different file's hash is not a match, whatever the receipts say
   assert.deepEqual(await findHandIn({ fileHash: `0x${"aa".repeat(32)}` }), { found: false });
+  // the first receipt is a look-alike: the next good one is the earliest
   const { findHandIn: again } = await fresh();
-  stubChain({ ...chain, logs: [...chain.logs, rawLog({ id: 7, block: START + 30n })], receipts: { ...chain.receipts, 7: receipt(7, "qor1evil0000000000000000000000000000000000") } });
-  assert.equal((await again({ fileHash })).id, 6);
+  stubChain({ ...chain, receipts: { ...chain.receipts, 5: receipt(5, "qor1evil0000000000000000000000000000000000") } });
+  const next = await again({ fileHash });
+  assert.deepEqual([next.found, next.id, next.later], [true, 6, 0]);
+});
+
+test("verify with a student's key hash returns that student's newest receipt", async (t) => {
+  t.after(() => { globalThis.fetch = real; });
+  const { findHandIn } = await fresh();
+  const copier = `0x${"77".repeat(32)}`;
+  stubChain({
+    latest: START + 100n, receipts: { 5: receipt(5), 6: receipt(6), 7: receipt(7) },
+    logs: [rawLog({ id: 5, block: START + 10n }), rawLog({ id: 6, block: START + 20n }), rawLog({ id: 7, block: START + 30n, w: copier })],
+  });
+  assert.equal((await findHandIn({ fileHash, who })).id, 6);
+  assert.equal((await findHandIn({ fileHash, who: copier })).id, 7);
+  assert.equal((await findHandIn({ fileHash })).id, 5);
+});
+
+test("with no nativeSender in deployments.json, receipts are trusted from HandIn's own account", async () => {
+  const { contractAccount } = await fresh();
+  assert.equal(contractAccount(D.contract), D.nativeSender);
 });
 
 test("the log search reads 10,000-block chunks once, and re-reads only the newest 30 blocks", async (t) => {

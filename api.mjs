@@ -9,7 +9,9 @@
 //                                student's ML-DSA-87 key; the relay only pays. A dry run comes first, so a refusal
 //                                costs no fee and returns 400 with the contract's error name. If the send takes
 //                                longer than 45 s it answers 202 {pending: true} and the page polls /api/verify.
-//   POST /api/verify             {fileHash} -> {found, id, height, time, tx, assignment, wallet}
+//   POST /api/verify             {fileHash, who?} -> {found, id, height, time, tx, assignment, wallet, later}: the
+//                                file's first receipt (`later` counts the copies after it), or with `who` (a key
+//                                hash or wallet who) that student's newest.
 //   POST /api/drill              {kind: "forged-teacher"} -> a forged "extend the deadline" command, sent for real
 //                                so the refusal lands on chain.
 //
@@ -125,15 +127,20 @@ function takeSlot(ip, now = Date.now()) {
   return { release: () => { drop(byIp.get(ip) ?? []); drop(today); } };
 }
 
-/** Reply with what `work` resolves to ([status, body]), or with 202 `pending` once the time budget runs out. */
-async function withBudget(res, work, pending) {
+/**
+ * Reply with what `work` resolves to ([status, body]), or with 202 `pending` once the time budget runs out. Then the
+ * work goes on after the reply: `waitUntil` (Vercel's, from api/*.mjs) keeps the function alive until it settles.
+ */
+async function withBudget(res, work, pending, waitUntil) {
   const late = Symbol("late");
   let timer;
   const out = await Promise.race([work, new Promise((r) => { timer = setTimeout(r, deps.budgetMs, late); })]);
   clearTimeout(timer);
   if (out !== late) return json(res, ...out);
+  const settled = work.catch(() => {});
+  waitUntil(settled);
   json(res, 202, pending);
-  await work.catch(() => {}); // keep the function alive until the send settles; the receipt shows in Verify
+  await settled; // the receipt shows in Verify
 }
 
 export const json = (res, code, body) => {
@@ -212,7 +219,9 @@ async function refused(reason, h) {
   return [400, { ok: false, by: "dry run (no fee)", ...no }];
 }
 
-export async function handleHandIn(req, res) {
+const noWait = () => {};
+
+export async function handleHandIn(req, res, { waitUntil = noWait } = {}) {
   if (throttled(req, res)) return;
   // An ML-DSA-87 public key is 2,592 bytes and a signature 4,627: about 15 KB as hex.
   const { id, fileHash, pubkey, sig } = await readJson(req, 20_000);
@@ -234,19 +243,20 @@ export async function handleHandIn(req, res) {
       if (String(r.by).startsWith("dry run")) { slot.release(); return refused(r.reason, h); }
       return [400, { ok: false, by: r.by, tx: r.tx, ...(refusal(r.reason) ?? NOT_TAKEN) }];
     }, (e) => { if (e?.name === "RelayBudget") slot.release(); return failure(e); });
-    return await withBudget(res, work, { ok: true, pending: true, fileHash: h.fileHash });
+    return await withBudget(res, work, { ok: true, pending: true, fileHash: h.fileHash }, waitUntil);
   } catch (e) { return json(res, ...failure(e)); }
 }
 
 export async function handleVerify(req, res) {
   if (throttled(req, res)) return;
-  const { fileHash } = await readJson(req);
+  const { fileHash, who } = await readJson(req);
   if (!str(fileHash, HASH)) return json(res, 400, { error: "fileHash must be a sha256 (0x + 64 hex)" });
-  try { return json(res, 200, await deps.findHandIn({ fileHash })); }
+  if (who !== undefined && !str(who, HASH)) return json(res, 400, { error: "who must be a 32-byte key hash or wallet who (0x + 64 hex)" });
+  try { return json(res, 200, await deps.findHandIn({ fileHash, who })); }
   catch (e) { return json(res, ...failure(e)); }
 }
 
-export async function handleDrill(req, res) {
+export async function handleDrill(req, res, { waitUntil = noWait } = {}) {
   if (throttled(req, res)) return;
   const { kind } = await readJson(req);
   if (kind !== "forged-teacher") return json(res, 400, { error: 'kind must be "forged-teacher"' });
@@ -255,5 +265,5 @@ export async function handleDrill(req, res) {
   const work = serial(() => deps.forgedTeacher()).then(
     (r) => [200, { ok: r.ok, by: r.by, tx: r.tx, evmTx: r.evmTx, ...(r.ok ? {} : refusal(r.reason) ?? NOT_TAKEN) }],
     (e) => { if (e?.name === "RelayBudget") slot.release(); return failure(e); });
-  return withBudget(res, work, { ok: false, pending: true });
+  return withBudget(res, work, { ok: false, pending: true }, waitUntil);
 }
