@@ -2,6 +2,9 @@
 //
 //   GET  /api/state              {contract, chainId, demo: {openId, closedId}, explorer}
 //   GET  /api/nonce?key=<hash>   {nonce}: the student's next hand-in nonce (studentNonce on chain)
+//   GET  /api/window?address=0x… {found, live, remainingTxs, remainingBlocks, remainingValue, allowedTargets}: an
+//                                account's EVM window (the chain's REST API sends no CORS headers). The QoreX page
+//                                uses it to reuse a one-shot window the student already opened.
 //   POST /api/handin             {id, fileHash, pubkey, sig} -> {ok, tx, receipt}. The browser signed it with the
 //                                student's ML-DSA-87 key; the relay only pays. A dry run comes first, so a refusal
 //                                costs no fee and returns 400 with the contract's error name. If the send takes
@@ -17,8 +20,9 @@ import { readFileSync } from "node:fs";
 import { hexToBytes } from "viem";
 import {
   EXPLORER, HANDIN_GAS, COMMAND_GAS, TEACHER_PUB, abi, read, call, relay, deployment, contractAddress, dryRun,
-  sendEvm, ensureRelayWindow, findHandIn, receiptFromLogs,
+  sendEvm, ensureRelayWindow, findHandIn, receiptFromLogs, REST,
 } from "./chain.mjs";
+import { evmWindowStatus } from "@qorechain/evm/window";
 import { signCommand, handInMessage, keyHash } from "./signer.mjs";
 
 const errText = (e) => String(e?.shortMessage ?? e?.message ?? e).replace(/\s+/g, " ").slice(0, 300);
@@ -69,6 +73,7 @@ export const deps = {
   studentNonce: (key) => read("studentNonce", [key]),
   findHandIn,
   receiptFromLogs,
+  evmWindow: (address) => evmWindowStatus({ rest: REST, address }),
   /** The teacher's public key with a signature from a key made up on the spot: "extend the closed assignment by a day". */
   forgedTeacher: async () => {
     const id = BigInt(deployment().demo.closedId);
@@ -172,6 +177,18 @@ export async function handleNonce(req, res) {
   if (!str(key, HASH)) return json(res, 400, { error: "key must be a 32-byte key hash (0x + 64 hex)" });
   try { return json(res, 200, { nonce: String(await deps.studentNonce(key)) }); }
   catch (e) { return json(res, ...failure(e)); }
+}
+
+export async function handleWindow(req, res) {
+  if (throttled(req, res)) return;
+  const address = new URL(req.url ?? "/", "http://x").searchParams.get("address");
+  if (!str(address, /^0x[0-9a-fA-F]{40}$/)) return json(res, 400, { error: "address must be an EVM address (0x + 40 hex)" });
+  try {
+    const w = await deps.evmWindow(address);
+    const n = (k) => String(w[k]); // bigints, sent as strings
+    return json(res, 200, { found: w.found, live: w.live, remainingTxs: n("remainingTxs"), remainingBlocks: n("remainingBlocks"),
+      remainingValue: n("remainingValue"), allowedTargets: w.allowedTargets });
+  } catch (e) { return json(res, ...failure(e)); }
 }
 
 /** Was this signature made by this key for an earlier nonce? Then the request is a repeat of one that went through. */

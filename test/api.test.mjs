@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 // No real keys in tests, and every chain call below is a stub.
 process.env.HANDEDIN_DIR = tmpdir() + "/handedin-test-no-keys";
 delete process.env.RELAY_MNEMONIC;
-const { deps, handleHandIn, handleDrill, handleVerify, handleState } = await import("../api.mjs");
+const { deps, handleHandIn, handleDrill, handleVerify, handleState, handleWindow } = await import("../api.mjs");
 const { keysFromSeed, signHandIn } = await import("../signer.mjs");
 const { contractAddress } = await import("../chain.mjs");
 
@@ -189,4 +189,13 @@ test("the local server refuses a cross-origin POST and a foreign Host with 403",
   const rebound = await new Promise((ok, no) => request(`${at}/api/state`, { headers: { host: "attacker.example" } }, (r) => { r.resume(); ok(r.statusCode); }).on("error", no).end());
   assert.equal(rebound, 403);
   assert.equal((await fetch(`${at}/api/state`)).status, 200);
+});
+
+test("the window route checks the address and sends the window's numbers as strings", async () => {
+  const get = async (q, ip) => { const r = res(); await handleWindow({ ...req(undefined, ip), url: `/api/window?${q}` }, r); return r; };
+  assert.equal((await get("address=qor1abc", "203.0.113.90")).code, 400);
+  deps.evmWindow = async () => ({ found: true, live: true, remainingTxs: 1n, remainingBlocks: 180n, remainingValue: 400000n, allowedTargets: [contractAddress()] });
+  const r = await get(`address=0x${"12".repeat(20)}`, "203.0.113.90");
+  assert.equal(r.code, 200);
+  assert.deepEqual(r.body, { found: true, live: true, remainingTxs: "1", remainingBlocks: "180", remainingValue: "400000", allowedTargets: [contractAddress()] });
 });

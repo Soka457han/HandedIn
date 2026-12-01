@@ -3,7 +3,7 @@
 // (api.mjs) as Vercel functions; see api/ and vercel.json.
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
-import { json, handleState, handleNonce, handleHandIn, handleVerify, handleDrill, sameOriginPost } from "./api.mjs";
+import { json, handleState, handleNonce, handleWindow, handleHandIn, handleVerify, handleDrill, sameOriginPost } from "./api.mjs";
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = "127.0.0.1";
@@ -38,6 +38,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/state") return handleState(req, res);
     if (req.method === "GET" && url.pathname === "/api/nonce") return await handleNonce(req, res);
+    if (req.method === "GET" && url.pathname === "/api/window") return await handleWindow(req, res);
     if (req.method === "POST" && POSTS[url.pathname]) return await POSTS[url.pathname](req, res);
     json(res, 404, { error: "not found" });
   } catch (e) {

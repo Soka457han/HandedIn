@@ -4,7 +4,6 @@
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectButton, RainbowKitProvider, connectorsForWallets, darkTheme, lightTheme } from "@rainbow-me/rainbowkit";
 import { qorechainTestnet, qorexWallet } from "@qorechain/qorex-rainbowkit";
-import { classifyEvmWindowRejection } from "@qorechain/evm/window";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,7 +11,8 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 import { WagmiProvider, createConfig, http, useAccount, usePublicClient, useWriteContract } from "wagmi";
 import abi from "../../abi.json";
 import { hashFile } from "../../file-hash.mjs";
-import { FEE_CAP, HANDIN_GAS, TIP, WINDOW_BLOCKS, oneShotWindow } from "./window.mjs";
+import { NO_PQC_KEY, WindowDeclined, firstLine, isRejection, walletError } from "./messages.mjs";
+import { FEE_CAP, HANDIN_GAS, TIP, oneShotWindow, reusable } from "./window.mjs";
 
 // QoreX only: the contract wants an account whose post-quantum key the chain has registered, which QoreX sets up.
 const connectors = connectorsForWallets(
@@ -35,7 +35,7 @@ async function api(path, body) {
 const MAIN = <a href="/">main page</a>;
 // HandIn's refusals, as the free simulation reports them.
 const REFUSED = {
-  NoPqcKey: "Your QoreX account has no post-quantum key registered yet: register it in QoreX first.",
+  NoPqcKey: NO_PQC_KEY,
   KeyNotProven: "Your QoreX account's post-quantum key is registered, but the chain has no proof that you hold it (keys registered before the proof existed lack one). Repair the key in QoreX, then try again.",
   AlreadyHandedIn: <>Your wallet already handed in for this assignment. The first wallet receipt is final; use the {MAIN} to hand in again with your browser key.</>,
   TooLate: "The deadline has passed. Nothing was written on either side.",
@@ -45,27 +45,10 @@ const REFUSED = {
   BridgeCallFailed: "The Native receipts contract said no, so nothing was written on either side.",
   BridgeNotActive: "The cross-VM bridge is switched off right now, so nothing was written.",
 };
-const WINDOW = {
-  "no-pqc-key": REFUSED.NoPqcKey,
-  "no-window": "No EVM window was open for this account. Try again and let QoreX open one when it asks.",
-  exhausted: "The EVM window had no room for this hand-in (used up, expired, or for another contract). Try again to open a new one.",
-  invalid: "The chain refused the EVM window. Try again.",
-};
 const revertName = (e) => (e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError)?.data?.errorName : undefined);
-const firstLine = (e) => String(e?.shortMessage ?? e?.message ?? e).split("\n")[0];
-
-/** A card for something QoreX or the chain said while sending. */
-function walletError(e) {
-  const kind = classifyEvmWindowRejection(e), msg = firstLine(e);
-  if (kind) return { kind: "no", title: "Refused by the chain", body: WINDOW[kind] };
-  if (/rejected|denied/i.test(msg)) return { kind: "warn", title: "You said no in QoreX", body: "Nothing was sent." };
-  if (/locked/i.test(msg)) return { kind: "warn", title: "QoreX is locked", body: "Unlock QoreX and try again." };
-  if (/not yet supported/i.test(msg)) return { kind: "no", title: "This QoreX can't send EVM transactions", body: "Update QoreX (extension 0.4.5 or app 1.2.5, or later), then try again." };
-  return { kind: "warn", title: "That didn't work", body: msg };
-}
 
 function Card({ c }) {
-  if (c.kind === "work") return <div className="card"><p><span className="spin" aria-hidden="true" /> {c.body}</p></div>;
+  if (c.kind === "work") return <div className="card"><p><span className="spin" aria-hidden="true" /> {c.body}</p>{c.note && <p className="small">{c.note}</p>}</div>;
   return <div className={`card ${c.kind}`}><h3>{c.title}</h3><p>{c.body}</p>{c.note && <p className="small">{c.note}</p>}</div>;
 }
 
@@ -122,25 +105,36 @@ function App() {
   }
 
   /**
-   * Ask QoreX to open a one-shot EVM window: 1 transaction, to HandIn only, about 5 minutes. Returns null once it is
-   * open, or a note when QoreX can't take the request (then QoreX offers its own window when you approve the send).
+   * Make sure a one-shot EVM window is open: 1 transaction, to HandIn only, about 5 minutes. Reuses one still open from
+   * an earlier try. Returns {opened, note}. When QoreX can't take the request, opened is false and the note says QoreX
+   * will offer its own window. Only the student saying no to the window throws (WindowDeclined): then nothing is sent.
    */
   async function openWindow() {
-    const native = window.qorex?.native;
-    if (!native?.capabilities?.includes("signAndBroadcast")) return "This QoreX can't take a window request from a website, so QoreX opens its own window when you approve.";
-    const msg = oneShotWindow(address, st.contract);
-    if ((await native.getKey(TESTNET)).bech32Address !== msg.sender) return "QoreX's native account isn't this EVM account, so QoreX opens its own window when you approve.";
-    const before = await pc.getTransactionCount({ address });
     try {
-      const res = await native.signAndBroadcast({ chainId: TESTNET, messages: [{ typeUrl: msg.typeUrl, value: msg.value }], memo: "Handed In: a one-shot window for one hand-in" });
-      if (res.code !== 0) return `The chain refused the window request (code ${res.code}), so QoreX opens its own window when you approve.`;
+      if (reusable(await api(`/api/window?address=${address}`), st.contract)) {
+        return { opened: true, note: "Using the one-shot window you approved a moment ago, so QoreX asks only once." };
+      }
+    } catch { /* can't read it: ask for a new one */ }
+    const fallback = (why) => ({ opened: false, note: `${why}, so QoreX may offer its own, wider EVM window when you approve the hand-in. The first wallet receipt is final either way.` });
+    let before;
+    try {
+      const native = window.qorex?.native;
+      if (!native?.capabilities?.includes("signAndBroadcast")) return fallback("This QoreX can't take a window request from a website");
+      const msg = oneShotWindow(address, st.contract);
+      if ((await native.getKey(TESTNET)).bech32Address !== msg.sender) return fallback("QoreX's native account isn't this EVM account");
+      before = await pc.getTransactionCount({ address });
+      let res;
+      try { res = await native.signAndBroadcast({ chainId: TESTNET, messages: [{ typeUrl: msg.typeUrl, value: msg.value }], memo: "Handed In: a one-shot window for one hand-in" }); }
+      catch (e) { if (isRejection(e)) throw new WindowDeclined(); throw e; }
+      if (res.code !== 0) return fallback(`The chain refused the window request (code ${res.code})`);
     } catch (e) {
-      if (/rejected|denied|locked/i.test(firstLine(e))) throw e;
-      return `QoreX didn't take the window request (${firstLine(e)}), so QoreX opens its own window when you approve.`;
+      if (e instanceof WindowDeclined) throw e;
+      return fallback(`QoreX didn't take the window request (${firstLine(e)})`);
     }
     // Opening a window advances the account's nonce; wait for that block so the hand-in lands inside the window.
-    for (let i = 0; i < 20 && (await pc.getTransactionCount({ address })) <= before; i++) await sleep(1500);
-    return null;
+    try { for (let i = 0; i < 20 && (await pc.getTransactionCount({ address })) <= before; i++) await sleep(1500); }
+    catch { /* the send below still goes; the chain says so if the window isn't there yet */ }
+    return { opened: true, note: null };
   }
 
   /** The receipt from /api/verify; the log search can trail the chain by a few seconds. */
@@ -155,22 +149,24 @@ function App() {
 
   async function handIn() {
     const hash = file.hash;
+    let w = { opened: false, note: null };
     setBusy(true);
     try {
       work("Checking with the chain first. Free, nothing to sign…");
       const no = await refusal(hash);
       if (no) return setOut(no);
-      work(`Approve the window in QoreX: 1 hand-in, to the HandIn contract only, for about ${Math.round(Number(WINDOW_BLOCKS) * 1.47 / 60)} minutes…`);
-      const note = await openWindow();
-      work("Approve the hand-in in QoreX…");
+      work("Approve the window in QoreX: 1 hand-in, to the HandIn contract only, for about 5 minutes…");
+      w = await openWindow();
+      setOut({ kind: "work", body: "Approve the hand-in in QoreX…", note: w.note });
       const tx = await writeContractAsync({ ...call, args: args(hash), chainId: qorechainTestnet.id, gas: HANDIN_GAS, maxFeePerGas: FEE_CAP, maxPriorityFeePerGas: TIP });
+      w = { opened: false, note: w.note }; // the window's one transaction is spent
       work("Sent. Waiting for its block…");
       const r = await pc.waitForTransactionReceipt({ hash: tx, timeout: 120_000 });
       if (r.status !== "success") return setOut((await refusal(hash)) ?? { kind: "no", title: "Refused by the chain", body: "The hand-in landed, but the contract refused it." });
       work("In a block. Reading your receipt…");
       const rec = await receipt(hash, tx);
-      setOut(rec ? { kind: "receipt", r: rec, note } : { kind: "ok", title: "Handed in.", body: "The receipt will show in Verify on the main page in a minute.", note });
-    } catch (e) { setOut(walletError(e)); }
+      setOut(rec ? { kind: "receipt", r: rec, note: w.note } : { kind: "ok", title: "Handed in.", body: "The receipt will show in Verify on the main page in a minute.", note: w.note });
+    } catch (e) { setOut(walletError(e, w)); }
     finally { setBusy(false); }
   }
 
