@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { network } from "hardhat";
 import { encodeAbiParameters, encodePacked, keccak256, stringToHex, hexToString, type Hex } from "viem";
 
@@ -194,6 +194,81 @@ describe("HandIn teacher commands", async () => {
       await viem.assertions.revertWithCustomError(hand.write.drillNativeRefuses(), hand, "BridgeCallFailed");
       await minedRevert(() => hand.write.drillNativeRefuses({ gas: 3_000_000n }));
       assert.equal(await hand.read.drills(), 0n);
+    });
+
+    describe("wallet hand-ins", () => {
+      const slot = (v: 0 | 1) => `0x${"0".repeat(63)}${v}` as Hex;
+      const setKey = async (unregistered: 0 | 1, unproven: 0 | 1) => {
+        await test.setStorageAt({ address: PQC_KEYS, index: 0, value: slot(unregistered) });
+        await test.setStorageAt({ address: PQC_KEYS, index: 1, value: slot(unproven) });
+      };
+      let wallet: Awaited<ReturnType<typeof viem.getWalletClients>>[number];
+      const fromWallet = (id = 3n, file: Hex = FILE, opts: { gas?: bigint } = {}) =>
+        hand.write.handInFromWallet([id, file], { account: wallet.account, ...opts });
+      const bridgeState = async () => {
+        const b = await viem.getContractAt("MockBridge", BRIDGE);
+        return [await b.read.counter(), await lastPayload()];
+      };
+
+      afterEach(() => setKey(0, 0));
+      beforeEach(async () => {
+        wallet = (await viem.getWalletClients())[1];
+        await cmd(Op.EnrolWallet, encodeAbiParameters([{ type: "address" }], [wallet.account.address]));
+      });
+
+      it("a wallet with a proven key hands in", async () => {
+        const txHash = await fromWallet();
+        const [ev] = await pub.getContractEvents({ address: hand.address, abi: hand.abi, eventName: "HandedIn", fromBlock: (await pub.getTransactionReceipt({ hash: txHash })).blockNumber });
+        const a = wallet.account.address.toLowerCase();
+        assert.deepEqual([ev.args.id, ev.args.fileHash, ev.args.wallet], [3n, FILE, true]);
+        assert.equal(ev.args.who!.slice(0, 42).toLowerCase(), a);
+        assert.equal(hexToString(await lastPayload()), `{"record":{"note":"HANDIN a=3 w=${a.slice(2, 18)} h=${FILE.slice(2)}"}}`);
+        assert.equal(await hand.read.walletHandedIn([3n, wallet.account.address]), true);
+      });
+
+      it("a wallet needs enrolment unless the class is self-enrol", async () => {
+        const stranger = (await viem.getWalletClients())[2]; // never enrolled
+        await viem.assertions.revertWithCustomError(
+          hand.write.handInFromWallet([3n, FILE], { account: stranger.account }), hand, "NotEnrolled");
+        await cmd(Op.Open, openArgs(6n, (await now()) + 3600n, true));
+        await hand.write.handInFromWallet([6n, FILE], { account: stranger.account });
+        assert.equal(await hand.read.walletHandedIn([6n, stranger.account.address]), true);
+      });
+
+      it("a wallet without a registered key is refused", async () => {
+        await setKey(1, 0);
+        const before = await bridgeState();
+        await viem.assertions.revertWithCustomError(fromWallet(), hand, "NoPqcKey");
+        assert.equal(await hand.read.walletHandedIn([3n, wallet.account.address]), false);
+        assert.deepEqual(await bridgeState(), before);
+      });
+
+      it("an unproven key is refused", async () => {
+        await setKey(0, 1);
+        const before = await bridgeState();
+        await viem.assertions.revertWithCustomError(fromWallet(), hand, "KeyNotProven");
+        assert.equal(await hand.read.walletHandedIn([3n, wallet.account.address]), false);
+        assert.deepEqual(await bridgeState(), before);
+      });
+
+      it("a second wallet hand-in is refused", async () => {
+        await fromWallet();
+        const before = await bridgeState();
+        const other = keccak256("0x77");
+        await viem.assertions.revertWithCustomError(fromWallet(3n, other), hand, "AlreadyHandedIn");
+        await minedRevert(() => fromWallet(3n, other, { gas: 3_000_000n }));
+        assert.deepEqual(await bridgeState(), before);
+      });
+
+      it("a late wallet hand-in is refused", async () => {
+        const before = await bridgeState();
+        await test.increaseTime({ seconds: 7200 });
+        await test.mine({ blocks: 1 });
+        await viem.assertions.revertWithCustomError(fromWallet(), hand, "TooLate");
+        await minedRevert(() => fromWallet(3n, FILE, { gas: 3_000_000n }));
+        assert.equal(await hand.read.walletHandedIn([3n, wallet.account.address]), false);
+        assert.deepEqual(await bridgeState(), before);
+      });
     });
 
     it("a forged deadline extension fails (right teacher key, wrong signature)", async () => {

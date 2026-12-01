@@ -6,6 +6,11 @@ interface IQorePQC {
         external view returns (bool);
 }
 
+interface IQorePqcKeys {
+    function pqcKeyStatus(address account)
+        external view returns (bool registered, uint8 algorithmId, bytes memory pubkey, bool possessionProven);
+}
+
 /// Homework hand-in. Every teacher command is signed with ML-DSA-87 and checked
 /// on chain by the pqcVerify precompile; the teacher's classical keys have no power here.
 contract HandIn {
@@ -22,12 +27,15 @@ contract HandIn {
     mapping(bytes32 => bool) public enrolled;
     mapping(address => bool) public enrolledWallet;
 
+    IQorePqcKeys internal constant PQC_KEYS = IQorePqcKeys(0x0000000000000000000000000000000000000a02);
+
     // pattern from qorechain/build-before-qday workshop-3/02-cross-vm, MIT
     address internal constant BRIDGE = 0x0000000000000000000000000000000000000901;
     uint8 internal constant NATIVE = 1;
 
     mapping(bytes32 => uint256) public studentNonce;
     uint256 public drills;
+    mapping(uint64 => mapping(address => bool)) public walletHandedIn;
 
     event Command(Op indexed op, uint256 nonce);
     event HandedIn(uint64 indexed id, bytes32 indexed who, bytes32 indexed fileHash, bool wallet, bytes nativeReply);
@@ -43,6 +51,9 @@ contract HandIn {
     error BridgeCallFailed(bytes reason);
     error BridgeNotActive();
     error BadNote();
+    error NoPqcKey();
+    error KeyNotProven();
+    error AlreadyHandedIn();
 
     constructor(bytes32 teacherKeyHash_, string memory receipts_) {
         teacherKeyHash = teacherKeyHash_;
@@ -99,6 +110,22 @@ contract HandIn {
         if (!PQC_VERIFY.pqcVerify(pubkey, sig, handInMessage(id, fileHash, k, n))) revert BadStudentSignature();
         studentNonce[k] = n + 1;
         reply = _receipt(id, k, fileHash, false);
+    }
+
+    /// The student's own QoreX wallet, whose post-quantum key the chain has registered and proven.
+    /// The first wallet receipt for an assignment is final; students can re-upload through handIn.
+    function handInFromWallet(uint64 id, bytes32 fileHash) external returns (bytes memory reply) {
+        Assignment memory a = assignments[id];
+        if (!a.open) revert Closed();
+        if (block.timestamp > a.deadline) revert TooLate();
+        if (!enrolledWallet[msg.sender] && !a.selfEnrol) revert NotEnrolled();
+        if (walletHandedIn[id][msg.sender]) revert AlreadyHandedIn();
+        (bool registered,,, bool proven) = PQC_KEYS.pqcKeyStatus(msg.sender);
+        if (!registered) revert NoPqcKey();
+        if (!proven) revert KeyNotProven();
+        walletHandedIn[id][msg.sender] = true;
+        // left-aligned, so the note's w= shows the address's first 16 hex chars
+        reply = _receipt(id, bytes32(bytes20(msg.sender)), fileHash, true);
     }
 
     /// Demo: the Native contract refuses, so the whole transaction (including `drills`) rolls back.
