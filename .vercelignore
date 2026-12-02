@@ -6,3 +6,4 @@ qorex/node_modules
 artifacts
 cache
 dist
+server.mjs
