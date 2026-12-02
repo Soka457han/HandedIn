@@ -53,3 +53,13 @@ test("parseRows reads outcome, call and hash, and skips rows without a transacti
   ].join("\n");
   assert.deepEqual(parseRows(md), [{ step: "3. forged", claim: "refused", call: "command Extend", hash: "EE0D719D3B8A1B898C1494CF8012875A878B06C19E43C3E0D86F24BAF0FAAC5C" }]);
 });
+
+test("a native-lane hand-in (MsgCrossVMCall from a QoreX account) is read from its payload", () => {
+  // docs/PROOF.md, receipt #112: sent by the student's own QoreX account, so neither the teacher nor the relay
+  const v2 = { ...d, contract: "0xdd842cbe28470620b78e784e532549600fe38184" };
+  assert.deepEqual(checkRow(row("done", "MsgCrossVMCall → handInFromWallet a=100"), tx("nativeHandIn"), v2), []);
+  assert.match(checkRow(row("done", "MsgCrossVMCall → handInFromWallet a=3"), tx("nativeHandIn"), v2).join(), /a=100/);
+  assert.match(checkRow(row("done", "MsgCrossVMCall → handInFromWallet a=100"), tx("nativeHandIn"), d).join(), /not HandIn/);
+  const failed = tx("nativeHandIn"); failed.tx_response.code = 5;
+  assert.match(checkRow(row("done", "MsgCrossVMCall → handInFromWallet a=100"), failed, v2).join(), /chain says refused/);
+});

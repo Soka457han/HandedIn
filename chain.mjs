@@ -291,28 +291,6 @@ export async function deployHandIn(acc, args) {
   return { contract: r.contractAddress, deployTx: tx, deployEvmTx: evmTx, deployBlock: Number(r.blockNumber) };
 }
 
-// The EVM RPC refuses getLogs over more than 10,000 blocks (about 4 hours on diana).
-const LOG_SPAN = 10_000n;
-// The RPC is load balanced and a node can lag a little: the newest blocks are re-read every time, never cached.
-const SETTLE = 30n;
-let scanned = null, seen = [], scanning = null; // every HandedIn log up to block `scanned`, for this process
-/** Every HandedIn log since the deploy. Reads only the blocks it hasn't read yet, 8 chunks at a time. */
-function handedInLogs() {
-  return (scanning ??= (async () => {
-    const d = deployment(), event = abi().find((x) => x.type === "event" && x.name === "HandedIn");
-    const latest = await pub.getBlockNumber({ cacheTime: 0 }), ranges = [];
-    for (let f = scanned === null ? BigInt(d.deployBlock) : scanned + 1n; f <= latest; f += LOG_SPAN) ranges.push([f, f + LOG_SPAN - 1n < latest ? f + LOG_SPAN - 1n : latest]);
-    const got = [];
-    for (let i = 0; i < ranges.length; i += 8) {
-      got.push(...(await Promise.all(ranges.slice(i, i + 8).map(([fromBlock, toBlock]) => pub.getLogs({ address: d.contract, event, fromBlock, toBlock })))).flat());
-    }
-    const safe = latest - SETTLE;
-    seen = [...seen, ...got.filter((l) => l.blockNumber <= safe)];
-    if (scanned === null || safe > scanned) scanned = safe;
-    return [...seen, ...got.filter((l) => l.blockNumber > safe)];
-  })().finally(() => { scanning = null; }));
-}
-
 /** A HandedIn log's receipt, if the Native receipts contract agrees: HandIn's own sender and this file's h=. */
 async function checkReceipt(log, fileHash) {
   let reply;
@@ -344,38 +322,63 @@ export async function receiptFromLogs(logs, fileHash) {
   return { found: false };
 }
 
+// Native receipts are final, so each one we read (and its tx and time) is kept for the life of the process.
+const byId = new Map(), details = new Map();
+/** A note "HANDIN a=<id> k=|w=<16 hex> h=<64 hex>" as { assignment, wallet, who16, fileHash }, or null. */
+export function parseNote(note) {
+  const m = /^HANDIN a=(\d+) ([kw])=([0-9a-f]{16}) h=([0-9a-f]{64})$/.exec(String(note));
+  return m && { assignment: Number(m[1]), wallet: m[2] === "w", who16: m[3], fileHash: `0x${m[4]}` };
+}
+/**
+ * Every receipt HandIn wrote, oldest first, read by id from the Native contract (ids are global: anyone can post to
+ * it, so only receipts from HandIn's own account with a well-formed note count). Covers both lanes: the relay's EVM
+ * sends and QoreX's native MsgCrossVMCall, which leaves no EVM log.
+ */
+async function ourReceipts() {
+  const first = deployment()?.firstReceiptId ?? 1, sender = nativeSender();
+  const { count } = await smartQuery(REST, RECEIPTS, { count: {} });
+  const ids = [];
+  for (let i = first; i <= count; i++) if (!byId.has(i)) ids.push(i);
+  await Promise.all(ids.map(async (i) => {
+    const d = await smartQuery(REST, RECEIPTS, { receipt: { id: i } }).catch(() => null); // a failed read is retried next time
+    const r = d?.receipt ?? d;
+    const p = r?.sender === sender && parseNote(r.note);
+    if (r?.id === i) byId.set(i, p ? { ...r, ...p } : false);
+  }));
+  return [...byId.values()].filter(Boolean).sort((x, y) => x.id - y.id);
+}
+/** Where a receipt was written: { tx, evmTx?, time }. The tx search finds the native tx by its wasm event. */
+async function located(r) {
+  if (details.has(r.id)) return details.get(r.id);
+  const q = encodeURIComponent(`wasm._contract_address='${RECEIPTS}' AND wasm.id='${r.id}'`);
+  const t = (await getJson(`/cosmos/tx/v1beta1/txs?query=${q}`).catch(() => null))?.tx_responses?.[0];
+  const evmTx = t?.events?.find((e) => e.type === "ethereum_tx")?.attributes?.find((a) => a.key === "ethereumTxHash")?.value;
+  let time = t?.timestamp;
+  if (!time) time = (await getJson(`/cosmos/base/tendermint/v1beta1/blocks/${r.height}`).catch(() => null))?.block?.header?.time;
+  const out = { tx: t?.txhash ?? null, ...(evmTx ? { evmTx } : {}), time: time ? new Date(time).toISOString() : null };
+  if (out.tx && out.time) details.set(r.id, out); // an indexer that hasn't caught up is asked again next time
+  return out;
+}
+const shaped = async (r) => ({
+  found: true, id: r.id, height: r.height, ...(await located(r)), assignment: r.assignment, wallet: r.wallet,
+  note: r.note, who: `0x${r.who16}`, fileHash: r.fileHash,
+});
+
 /**
  * The Handed In receipt for a file's sha256 (optionally only for assignment `id`). With only the file, the earliest
- * good receipt, so a later copy of the same bytes can't hide the first hand-in; `later` counts the hand-ins of this
- * file after it. With a student key hash or wallet `who`, that student's newest receipt.
- * It reads HandIn's HandedIn events, not the Native `latest` list (which keeps only the last 20 receipts from
- * anyone), then trusts the receipt only if the Native contract itself has it from HandIn's account.
- * { found: false } or { found: true, id, height, time, tx, evmTx, assignment, wallet, note, later }.
+ * receipt, so a later copy of the same bytes can't hide the first hand-in; `later` counts the copies after it.
+ * With a student key hash or wallet `who`, that student's newest receipt (matched on the note's 16-hex k= or w=).
+ * { found: false } or { found: true, id, height, time, tx, evmTx?, assignment, wallet, note, later }.
  */
 export async function findHandIn({ fileHash, id, who }) {
-  const h = fileHash.toLowerCase(), k = who?.toLowerCase();
-  const hits = (await handedInLogs()).filter((l) => l.args.fileHash.toLowerCase() === h
-    && (id == null || l.args.id === BigInt(id)) && (!k || l.args.who.toLowerCase() === k));
-  if (k) hits.reverse();
-  for (const [i, log] of hits.entries()) {
-    const r = await checkReceipt(log, h);
-    if (r) return k ? r : { ...r, later: hits.length - 1 - i };
-  }
-  return { found: false };
+  const h = fileHash.toLowerCase(), k = who?.toLowerCase().slice(2, 18);
+  const hits = (await ourReceipts()).filter((r) => r.fileHash === h && (id == null || r.assignment === Number(id)) && (!k || r.who16 === k));
+  if (!hits.length) return { found: false };
+  return k ? shaped(hits.at(-1)) : { ...(await shaped(hits[0])), later: hits.length - 1 };
 }
 
-// Checked receipts are final, so each HandedIn log is checked once per process.
-const recent = new Map();
-/** The newest `limit` hand-ins, newest first, each with its Native receipt; `total` counts every HandedIn event. */
+/** The newest `limit` hand-ins, newest first; `total` counts every receipt HandIn wrote. */
 export async function recentHandIns(limit = 24) {
-  const logs = await handedInLogs();
-  const rows = await Promise.all(logs.slice(-limit).reverse().map(async (log) => {
-    const key = `${log.transactionHash}:${log.logIndex}`, h = log.args.fileHash.toLowerCase();
-    if (!recent.has(key)) {
-      const r = await checkReceipt(log, h).catch(() => null);
-      if (r) recent.set(key, { ...r, who: log.args.who, fileHash: h });
-    }
-    return recent.get(key);
-  }));
-  return { total: logs.length, receipts: rows.filter(Boolean) };
+  const all = await ourReceipts();
+  return { total: all.length, receipts: await Promise.all(all.slice(-limit).reverse().map(shaped)) };
 }

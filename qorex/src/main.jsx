@@ -124,7 +124,7 @@ function App() {
     }
   }
 
-  /** This account's receipt from /api/verify; the log search can trail the chain by a few seconds. */
+  /** This account's receipt from /api/verify, which reads the Native receipts contract; ask again for up to a minute. */
   async function receipt(hash) {
     for (let i = 0; i < 12; i++) {
       const r = await api("/api/verify", { fileHash: hash, who: walletWho(evm) });

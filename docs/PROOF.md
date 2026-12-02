@@ -1,6 +1,6 @@
 # Handed In testnet proof
 
-Every step below ran as a transaction on the QoreChain `qorechain-diana` testnet (EVM chain id 9800) on 2026-12-02, against HandIn v2, using `node handin.mjs` and the website. Run `npm run proof` to check each row against the chain. For every row it checks two things. First, the outcome: done, or refused (code 0 plus `ethereumTxFailed`). Second, the Call column: the native message type, or for an EVM transaction the HandIn method, command Op and assignment id (`a=`), sent to the contract in `deployments.json`. The error names in the Result column are not in the chain's events. `handin.mjs` and the website got them by replaying each refused call with a free `eth_estimateGas`.
+Every step below ran as a transaction on the QoreChain `qorechain-diana` testnet (EVM chain id 9800) on 2026-12-02, against HandIn v2, using `node handin.mjs` and the website. Run `npm run proof` to check each row against the chain. For every row it checks two things. First, the outcome: done, or refused (code 0 plus `ethereumTxFailed`). Second, the Call column: the native message type, or for an EVM transaction the HandIn method, command Op and assignment id (`a=`), sent to the contract in `deployments.json`. For a native `MsgCrossVMCall` it reads the same method and `a=` from the call's payload. The error names in the Result column are not in the chain's events. `handin.mjs` and the website got them by replaying each refused call with a free `eth_estimateGas`.
 
 Every explorer link below ends in `?network=testnet`, so the QoreChain explorer opens it on the testnet (and remembers that choice).
 
@@ -78,6 +78,15 @@ Made by a headless Chrome clicking through the page (`PORT=5199 node server.mjs`
 | The "Fake a deadline change" button (Watch a fake fail tab): the relay's account sends "extend assignment 101 by a day" with the teacher's public key and a made-up signature | refused: `BadTeacherSignature` (error name from the dry-run replay) | `command Extend a=101` | [9001671E…](https://explore.qore.network/tx/9001671ED0C54E6F64737B8649E6FAA6942619C3FC00C7D7A0E6F50335549A0E?network=testnet) |
 
 The "Fake a hand-in for a student" button was refused by a free dry run (`BadStudentSignature`), so it has no transaction.
+
+## QoreChain's native lane (QoreX)
+
+A QoreChain account can hand in without any EVM account or EVM window. It sends one post-quantum-signed `MsgCrossVMCall` (source `cosmwasm`, target `evm`) that calls `handInFromWallet` on HandIn. HandIn then writes the receipt to `qday-receipts` from its own account, the same as on the relay lane. These calls leave no EVM log, so the website reads receipts from the Native contract by id.
+
+| Step | Result | Call | Transaction |
+|---|---|---|---|
+| The relay's account tests the native lane on assignment 100 (`w=331bc2443ecbc19f`): Native receipt #111 | done | `MsgCrossVMCall → handInFromWallet a=100` | [C33292B2…](https://explore.qore.network/tx/C33292B228F5890AC21BA5B318FD2ED9BAE04B667EE745D085CC7C6DAF611ACD?network=testnet) |
+| A real QoreX wallet (`qor1xp45c87pm8a5he462jgd96jyzvhss2dtw3q7zd`, `w=306b4c1fc1d9fb4b`) hands in from the QoreX page: Native receipt #112. **Verify a file** with that wallet then found #112 | done | `MsgCrossVMCall → handInFromWallet a=100` | [8C73939E…](https://explore.qore.network/tx/8C73939E8460B93348995BD02639FF295376C70FDF8DD0C006FB46C97C2D003E?network=testnet) |
 
 A refused call still lands in a block with code 0, because the transaction itself was valid and only the execution inside it failed. The explorer shows such a call as a success. The refusal is in the transaction's events as `ethereumTxFailed`. `handin.mjs` replays the call with a free `eth_estimateGas` to name HandIn's error, and `npm run proof` reads the events.
 

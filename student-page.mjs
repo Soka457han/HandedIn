@@ -172,7 +172,7 @@ function identicon(hex, size = 22) {
   const b = bytes(hex), fill = `hsl(${(b[0] * 360) / 256} 70% 60%)`;
   let cells = "";
   for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
-    if (b[1 + y * 3 + x] & 1) for (const xx of new Set([x, 4 - x])) cells += `<rect x="${xx + 1}" y="${y + 1}" width="1" height="1"/>`;
+    if (b[(1 + y * 3 + x) % b.length] & 1) for (const xx of new Set([x, 4 - x])) cells += `<rect x="${xx + 1}" y="${y + 1}" width="1" height="1"/>`;
   }
   return `<svg width="${size}" height="${size}" viewBox="0 0 7 7" aria-hidden="true"><g fill="${fill}">${cells}</g></svg>`;
 }
@@ -187,7 +187,7 @@ function receiptTile(r) {
   const tx = r.tx && !String(r.tx).startsWith("0x")
     ? `<a href="${ST.explorer}${esc(r.tx)}?network=testnet" target="_blank" rel="noopener">TX<span aria-hidden="true"> ↗</span><span class="sr">for receipt ${esc(r.id)} (opens in a new tab)</span></a>` : "";
   return `<li class="rc">
-    <div class="rc-h">${identicon(r.who)}<code>k=${esc(r.who.slice(2, 6))}…</code></div>
+    <div class="rc-h">${identicon(r.who)}<code>${r.wallet ? "w" : "k"}=${esc(r.who.slice(2, 6))}…</code></div>
     <div class="rc-b">${fileTile(r.fileHash)}<div><h3>Assignment ${esc(r.assignment)} · Receipt #${esc(r.id)}</h3>
       <p class="small">Handed in ${esc(utc(r.time).replace(/:\d\d UTC$/, " UTC"))}</p></div></div>
     <ul class="pills"><li class="pill grey">${r.wallet ? "QoreX wallet" : "browser key"}</li><li class="pill live">on time</li></ul>

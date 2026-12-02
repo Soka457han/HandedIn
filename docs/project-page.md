@@ -39,9 +39,9 @@ HandIn.sol (Solidity 0.8.28, Hardhat 3) holds the rules: the teacher's key hash,
 
 A Node relay pays fees from a scoped EVM window that admits only HandIn. It dry-runs every hand-in for free. Before each send it reads its own balance and transaction count from the chain, so a 30 QOR floor and a daily cap hold across server instances. The relay has no authority: it can only deliver what students signed.
 
-QoreChain features used: pqcVerify and pqcKeyStatus, Cross-VM calls into a Native contract, PQC key registration with proof of possession, hybrid ML-DSA-87 transactions, scoped EVM windows, a one-shot window requested through QoreX, Native smart queries, and @qorechain/sdk and @qorechain/evm 0.14. A second page hands in from a QoreX wallet with a registered post-quantum key; it has not been run with a real wallet yet.
+QoreChain features used: pqcVerify and pqcKeyStatus, Cross-VM calls into a Native contract, PQC key registration with proof of possession, hybrid ML-DSA-87 transactions, scoped EVM windows, a MsgCrossVMCall from QoreX on the native lane, Native smart queries, and @qorechain/sdk and @qorechain/evm 0.14. A second page hands in from a normal QoreX account with one post-quantum-signed MsgCrossVMCall, with no Ethereum-type account and no EVM window.
 
-There are 74 tests (npx hardhat test). docs/PROOF.md lists 21 testnet transactions, including the demo, forged teacher and student signatures refused on chain, a late hand-in, the atomicity drill, a revoked key and the 3-receipt cap. npm run proof re-checks every row against the chain.
+There are 77 tests (npx hardhat test). docs/PROOF.md lists 23 testnet transactions, including the demo, forged teacher and student signatures refused on chain, a late hand-in, the atomicity drill, a revoked key and the 3-receipt cap. npm run proof re-checks every row against the chain.
 ```
 
 ## Contract addresses (testnet qorechain-diana, EVM chain id 9800)

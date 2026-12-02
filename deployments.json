@@ -5,6 +5,7 @@
   "deployTx": "18ACBDAA55E7253D02BFFF5BBDF9D90D1393F1C75C2D2FF53915DBDB9C93D7A4",
   "deployEvmTx": "0xc2673c318fbc41f6d716e66f3948ab45933275128c733a74ab62087e5cd4efeb",
   "deployBlock": 11125135,
+  "firstReceiptId": 104,
   "teacherKeyHash": "0x54e39c5dce8d0780b8f0783863c731c77ce2d957e499c4aea45f88bdb331a536",
   "receipts": "qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8",
   "teacher": "qor1ysapcwpcfn8h9967urv0d97e5t9w0gfafuaanx",

@@ -2,8 +2,8 @@
 // Adapted from our PocketQ repo. Each row claims an outcome ("done" or "refused: ...") and a call (the Call
 // column). This reads the transaction from the chain's REST API and confirms both: the outcome, and that the
 // transaction made that call (the native message type, or for an EVM tx the HandIn method and command Op,
-// sent to the HandIn contract in deployments.json). A refused EVM call lands with code 0, so a refusal is read
-// from the transaction's events (ethereumTxFailed). The error name itself is not in the events: it comes from
+// sent to the HandIn contract in deployments.json; for a native MsgCrossVMCall, the HandIn method in its payload).
+// A refused EVM call lands with code 0, so a refusal is read from the transaction's events (ethereumTxFailed). The error name itself is not in the events: it comes from
 // replaying the call with eth_estimateGas when the row was made.
 import { readFileSync } from "node:fs";
 import { parseAbi, parseTransaction, decodeFunctionData, decodeAbiParameters } from "viem";
@@ -28,6 +28,19 @@ export function parseRows(md) {
   return rows;
 }
 
+/** A HandIn calldata in the Call column's words, e.g. "handIn a=3" or "command Extend a=101". Pure. */
+function handInCall(data) {
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: ABI, data: data ?? "0x" });
+    // The assignment id, so rows with the same call and outcome can't be swapped: handIn's first argument,
+    // and the first word of Open's and Extend's args.
+    const op = functionName === "command" ? OPS[args[0]] ?? `op ${args[0]}` : null;
+    const id = op === "Open" || op === "Extend" ? decodeAbiParameters([{ type: "uint64" }], args[1])[0]
+      : functionName.startsWith("handIn") ? args[0] : null;
+    return `${op ? `command ${op}` : functionName}${id === null ? "" : ` a=${id}`}`;
+  } catch { return "unknown call"; } // not a HandIn method
+}
+
 /** A transaction's outcome and the call it made, in the Call column's words, plus anything off about it. Pure. */
 export function describeTx(j, d) {
   const t = j.tx_response, msgs = j.tx.body.messages, msg = msgs[0], problems = [];
@@ -35,6 +48,11 @@ export function describeTx(j, d) {
   const attrs = (t.events ?? []).flatMap((e) => e.attributes ?? []);
   const result = t.code !== 0 || attrs.some((a) => a.key === "ethereumTxFailed") ? "refused" : "done";
   const type = msg["@type"].split(".").pop();
+  // QoreChain's native lane: any QoreChain account calls HandIn with one PQC-signed MsgCrossVMCall, so no sender check
+  if (type === "MsgCrossVMCall") {
+    if (msg.target_vm !== "evm" || String(msg.target_contract).toLowerCase() !== d.contract.toLowerCase()) problems.push(`sent to ${msg.target_contract}, not HandIn ${d.contract}`);
+    return { result, call: `${type} → ${handInCall(`0x${Buffer.from(msg.payload ?? "", "base64").toString("hex")}`)}`, problems };
+  }
   if (type !== "MsgEthereumTx") {
     if (![d.teacher, d.relay].includes(msg.sender)) problems.push(`sent by ${msg.sender}, not the teacher or the relay`);
     const targets = (msg.allowed_targets ?? []).map((a) => a.toLowerCase());
@@ -51,17 +69,7 @@ export function describeTx(j, d) {
   if (recipient.toLowerCase() !== d.contract.toLowerCase() || tx.to.toLowerCase() !== d.contract.toLowerCase()) {
     problems.push(`sent to ${recipient || tx.to}, not HandIn ${d.contract}`);
   }
-  let call = "unknown call";
-  try {
-    const { functionName, args } = decodeFunctionData({ abi: ABI, data: tx.data ?? "0x" });
-    // The assignment id, so rows with the same call and outcome can't be swapped: handIn's first argument,
-    // and the first word of Open's and Extend's args.
-    const op = functionName === "command" ? OPS[args[0]] ?? `op ${args[0]}` : null;
-    const id = op === "Open" || op === "Extend" ? decodeAbiParameters([{ type: "uint64" }], args[1])[0]
-      : functionName.startsWith("handIn") ? args[0] : null;
-    call = `${op ? `command ${op}` : functionName}${id === null ? "" : ` a=${id}`}`;
-  } catch { /* not a HandIn method */ }
-  return { result, call, problems };
+  return { result, call: handInCall(tx.data), problems };
 }
 
 /** What is wrong with a row given its transaction; empty when the chain agrees with the row. Pure. */

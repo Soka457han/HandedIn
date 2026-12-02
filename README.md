@@ -2,7 +2,7 @@
 
 **Steal a classical key. You still can't fake anyone's homework.**
 
-**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 21 testnet transactions](docs/PROOF.md)**
+**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 23 testnet transactions](docs/PROOF.md)**
 
 ![Handed In: a receipt crosses from the EVM side to the Native side in one transaction](docs/cover.png)
 
@@ -21,7 +21,7 @@ Handed In gives the student a public receipt that can't be backdated, and nobody
 | **HandIn contract (EVM)** | `0xdd842cbe28470620b78e784e532549600fe38184` (v2) on `qorechain-diana` (EVM chain id 9800). The first contract, v1, is superseded; its record is in [PROOF-v1.md](docs/PROOF-v1.md) |
 | **Receipts contract (Native)** | `qday-receipts` `qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8` |
 | **Explorer** | Links end in `?network=testnet`, so they open on the testnet. A refused call shows code 0; the refusal is in its events ([why](docs/PROOF.md)) |
-| **Tests** | 74: 28 contract tests (with mock precompiles) and 46 for the signer, API, verify, proof checker and QoreX window |
+| **Tests** | 77: 28 contract tests (with mock precompiles) and 49 for the signer, API, verify, proof checker and QoreX page |
 
 ## Try it in two minutes
 
@@ -53,9 +53,9 @@ A receipt note (receipt #104 in [PROOF.md](docs/PROOF.md)):
 HANDIN a=3 k=de43b8f6fa640e02 h=21fc0ad7f73110e3be99a61cb20c9d823c5add32b406963df881462d1ed68fdb
 ```
 
-`a=` is the assignment, `k=` the start of the student's key hash, `h=` the file's sha256. Anyone can post a look-alike note to `qday-receipts`, so Verify accepts a receipt only from HandIn's own account, matched to HandIn's `HandedIn` event. It shows the first hand-in of a file and counts later copies.
+`a=` is the assignment, `k=` the start of the student's key hash (`w=` the start of the wallet address for a QoreX hand-in), `h=` the file's sha256. Anyone can post a look-alike note to `qday-receipts`, so Verify reads the receipts by id from HandIn v2's first one (#104) and accepts one only from HandIn's own account. It shows the first hand-in of a file and counts later copies.
 
-If the Native side refuses, the EVM side is undone too: in PROOF.md step 6 HandIn's counter stays at 0. A second page, `/qorex/`, hands in from a QoreX wallet ([QOREX.md](docs/QOREX.md)).
+If the Native side refuses, the EVM side is undone too: in PROOF.md step 6 HandIn's counter stays at 0. A second page, `/qorex/`, hands in from a normal QoreX account on QoreChain's native lane, with one post-quantum-signed `MsgCrossVMCall` into HandIn. It needs no Ethereum-type account and no EVM window ([QOREX.md](docs/QOREX.md)).
 
 ## The stolen-key drill
 
@@ -89,7 +89,7 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 | PQC key registration with proof of possession | The teacher and relay accounts register their ML-DSA-87 keys | [handin.mjs](https://github.com/Soka457han/HandedIn/blob/main/handin.mjs#L121-L123) |
 | Hybrid ML-DSA-87 transactions | Native transactions (windows) are signed with both keys | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L108) |
 | Scoped EVM windows (`allowedTargets`) | After the deploy, the teacher's and the relay's windows admit only HandIn. The relay opens a new one when its window runs out | [openWindow](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L191), [relay window](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L208) |
-| QoreX (`@qorechain/qorex-rainbowkit` 0.1.0) | The QoreX page asks the wallet for a one-shot window: 1 transaction, HandIn only, 200 blocks | [window.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/window.mjs#L23-L31), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L134) |
+| QoreX native provider and `MsgCrossVMCall` | The QoreX page hands in with one QoreChain transaction that QoreX signs with the account's hybrid ML-DSA-87 key; it calls `handInFromWallet` on the EVM lane | [native.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/native.mjs), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L148) |
 | `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L11-L12), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L80) |
 
 ## Where to check each criterion
@@ -112,7 +112,7 @@ Keys are never in the repo. The CLI keeps them in `~/.config/handedin/`, the hos
 
 It runs on the testnet only. As of 2026-11-29, per the [QoreChain docs](https://docs.qorechain.io/developer-guide/cross-vm-interoperability), the Cross-VM precompile is not active on mainnet (`qorechain-vladi`) and the bridge allowlist is empty.
 
-The QoreX path has not run with a real wallet yet. The window message matches the SDK's encoder in a test, and the wallet rules have 7 contract tests ([QOREX.md](docs/QOREX.md)). QoreX signs EVM calls with its EVM (coin-60) account, which needs its own registered post-quantum key. QoreX 0.x has no native `signArbitrary`, and no native message calls an EVM contract as the native account in the same transaction, so the native account's key can't stand in.
+The QoreX path has run once with a real QoreX wallet (receipt #112 in [PROOF.md](docs/PROOF.md)). The wallet rules have 7 contract tests ([QOREX.md](docs/QOREX.md)). A QoreX account hands in once per assignment, and the first wallet receipt is final.
 
 The per-visitor limits are kept per server instance. Some PROOF.md rows share a call shape and an outcome (steps 2, 8 and 9; steps 4, 5 and 10), so the checker can't tell them apart.
 
