@@ -363,3 +363,19 @@ export async function findHandIn({ fileHash, id, who }) {
   }
   return { found: false };
 }
+
+// Checked receipts are final, so each HandedIn log is checked once per process.
+const recent = new Map();
+/** The newest `limit` hand-ins, newest first, each with its Native receipt; `total` counts every HandedIn event. */
+export async function recentHandIns(limit = 24) {
+  const logs = await handedInLogs();
+  const rows = await Promise.all(logs.slice(-limit).reverse().map(async (log) => {
+    const key = `${log.transactionHash}:${log.logIndex}`, h = log.args.fileHash.toLowerCase();
+    if (!recent.has(key)) {
+      const r = await checkReceipt(log, h).catch(() => null);
+      if (r) recent.set(key, { ...r, who: log.args.who, fileHash: h });
+    }
+    return recent.get(key);
+  }));
+  return { total: logs.length, receipts: rows.filter(Boolean) };
+}

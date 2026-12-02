@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 // No real keys in tests, and every chain call below is a stub.
 process.env.HANDEDIN_DIR = tmpdir() + "/handedin-test-no-keys";
 delete process.env.RELAY_MNEMONIC;
-const { deps, handleHandIn, handleDrill, handleVerify, handleState, handleWindow } = await import("../api.mjs");
+const { deps, handleHandIn, handleDrill, handleVerify, handleState, handleWindow, handleReceipts } = await import("../api.mjs");
 const { keysFromSeed, signHandIn } = await import("../signer.mjs");
 const { contractAddress } = await import("../chain.mjs");
 
@@ -215,4 +215,19 @@ test("the window route checks the address and sends the window's numbers as stri
   const r = await get(`address=0x${"12".repeat(20)}`, "203.0.113.90");
   assert.equal(r.code, 200);
   assert.deepEqual(r.body, { found: true, live: true, remainingTxs: "1", remainingBlocks: "180", remainingValue: "400000", allowedTargets: [contractAddress()] });
+});
+
+test("receipts lists the newest hand-ins, 24 by default, never more than 48, and refuses a bad limit", async () => {
+  const asked = [];
+  deps.recentHandIns = async (n) => { asked.push(n); return { total: 3, receipts: [{ ...receipt, who: `0x${"e0".repeat(32)}`, fileHash }] }; };
+  const get = async (q, ip = "203.0.113.91") => { const r = res(); await handleReceipts({ ...req(undefined, ip), url: `/api/receipts${q}` }, r); return r; };
+  const r = await get("");
+  assert.equal(r.code, 200);
+  assert.equal(r.body.total, 3);
+  assert.deepEqual(Object.keys(r.body.receipts[0]).sort(), [...Object.keys(receipt), "who", "fileHash"].sort());
+  assert.equal((await get("?limit=6")).code, 200);
+  assert.equal((await get("?limit=500")).code, 200);
+  assert.deepEqual(asked, [24, 6, 48]);
+  for (const bad of ["0", "-1", "abc", "1e3", "12345", ""]) assert.equal((await get(`?limit=${bad}`)).code, 400, bad);
+  assert.equal(asked.length, 3);
 });
