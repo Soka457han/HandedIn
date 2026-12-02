@@ -2,7 +2,7 @@
 // can check it.
 import { classifyEvmWindowRejection } from "@qorechain/evm/window";
 
-export const NO_PQC_KEY = "Your QoreX account has no post-quantum key registered yet: register it in QoreX first.";
+export const NO_PQC_KEY = "This account has no post-quantum key registered yet. Check this is the account you registered. In QoreX, EVM signing may use a separate EVM account; send yourself a tiny amount from that account once so QoreX registers its key, or switch account.";
 export const WINDOW_LEFT = "The one-shot window you approved stays open for up to about 5 minutes; nothing else was sent. Press again within that time to use it.";
 const WINDOW = {
   "no-pqc-key": NO_PQC_KEY,

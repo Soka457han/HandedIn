@@ -14,6 +14,7 @@ import { hashFile } from "../../file-hash.mjs";
 import { walletWho } from "../../signer.mjs";
 import { NO_PQC_KEY, WindowDeclined, firstLine, isRejection, walletError } from "./messages.mjs";
 import { FEE_CAP, HANDIN_GAS, TIP, oneShotWindow, reusable } from "./window.mjs";
+import { toQorAddress } from "@qorechain/evm/window";
 
 // QoreX only: the contract wants an account whose post-quantum key the chain has registered, which QoreX sets up.
 const connectors = connectorsForWallets(
@@ -46,6 +47,8 @@ const REFUSED = {
   BridgeCallFailed: "The Native receipts contract said no, so nothing was written on either side.",
   BridgeNotActive: "The cross-VM bridge is switched off right now, so nothing was written.",
 };
+// The connected account in both forms, so a student can match it to the account whose key they registered.
+const Account = ({ address }) => <>Connected account: <code>{address.slice(0, 6)}…{address.slice(-4)}</code>, on the Native side <code>{toQorAddress(address)}</code>.</>;
 const revertName = (e) => (e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError)?.data?.errorName : undefined);
 
 function Card({ c }) {
@@ -101,7 +104,9 @@ function App() {
     catch (e) {
       const name = revertName(e);
       if (!name) throw e;
-      return { kind: "no", title: <>Refused: <code>{name}</code></>, body: REFUSED[name] ?? "The contract refused this hand-in.", note: "Found in a free dry run, so nothing was signed or sent." };
+      const body = REFUSED[name] ?? "The contract refused this hand-in.";
+      const keyIssue = name === "NoPqcKey" || name === "KeyNotProven";
+      return { kind: "no", title: <>Refused: <code>{name}</code></>, body: keyIssue ? <>{body}<br /><Account address={address} /></> : body, note: "Found in a free dry run, so nothing was signed or sent." };
     }
   }
 
@@ -177,6 +182,7 @@ function App() {
       <section className="panel" aria-labelledby="s1">
         <h2 id="s1"><span className="n" aria-hidden="true">1</span>Connect QoreX</h2>
         <ConnectButton chainStatus="none" showBalance={false} />
+        {isConnected && address && <p className="small"><Account address={address} /></p>}
         {wrongChain && <p className="err">QoreX is on another network. In QoreX, open Developer mode and press "Switch to testnet (diana)".</p>}
       </section>
       <section className="panel" aria-labelledby="s2">
