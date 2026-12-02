@@ -1,10 +1,15 @@
 # Handed In
 
-**Steal a classical key. You still can't fake anyone's homework.**
+**By Stealing a classical key, You still can't fake anyone's homework.**
 
-**[Live demo](https://handed-in.vercel.app)** · **[Video (80 s)](https://youtu.be/ctRHpfvw3Qc)** · **[Proof: 23 testnet transactions](docs/PROOF.md)**
 
-![Handed In: a receipt crosses from the EVM side to the Native side in one transaction](docs/cover.png)
+| Resource | Link |
+|---|---|
+| **Live app** | [handed-in.vercel.app](https://handed-in.vercel.app) |
+| **Video** | [Watch on YouTube](https://youtu.be/ctRHpfvw3Qc) |
+| **Proof** | [docs/PROOF.md](docs/PROOF.md) |
+
+
 
 Students hand in work and are later told "I never got it" or "it was late". The only record sits in a portal the school runs, so the teacher's word wins.
 
@@ -68,6 +73,7 @@ flowchart LR
 
 A hand-in takes one transaction on either path. HandIn checks the post-quantum signature (or, for a QoreX hand-in, the account's registered post-quantum key), the class list and the deadline. It then writes the receipt into `qday-receipts` through the bridge. If either side refuses, neither side changes. The relay's classical key only pays fees; it can't sign for a student. Verify reads the Native contract, so a receipt shows up the same way whichever lane sent it.
 
+
 ## How both VMs are used
 
 | | EVM side | Native side |
@@ -108,6 +114,7 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 
 **Words used here.** A *window* is a short permission for an account to send EVM transactions; ours reach only HandIn. The *relay* is the server account that pays fees; it can't sign for anyone. A *drill* is a safe fake attack you can run yourself.
 
+
 ## Built on QoreChain
 
 | QoreChain feature | What Handed In does with it | Code |
@@ -122,6 +129,7 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 | QoreX native provider and `MsgCrossVMCall` | The QoreX page hands in with one QoreChain transaction that QoreX signs with the account's hybrid ML-DSA-87 key; it calls `handInFromWallet` on the EVM lane | [native.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/native.mjs), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L148) |
 | `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L11-L12), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L80) |
 
+
 ## Where to check each criterion
 
 | Criterion | Where to look |
@@ -132,11 +140,13 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 | Originality | [How both VMs are used](#how-both-vms-are-used): the receipt lands in a Native contract with no admin, and students need no wallet or gas |
 | Clarity, UX and docs | The live demo, this README, [QOREX.md](docs/QOREX.md), [RUN-YOUR-OWN.md](docs/RUN-YOUR-OWN.md) |
 
+
 ## Security notes
 
 The relay pays fees and delivers what students and the teacher signed. Every hand-in is dry-run first with a free `eth_estimateGas`. Before any send, the server reads the relay's balance and transaction count from the chain, refuses under 30 QOR and stops at 64 transactions a day ([relayBudget](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L220-L233)), so the limits hold across server instances. Each visitor gets 30 requests a minute and 3 paid actions an hour, 40 a day in all.
 
 Keys are never in the repo. The CLI keeps them in `~/.config/handedin/`, the hosted relay reads `RELAY_MNEMONIC`, the teacher's key never touches the server, and a student's key stays in their browser.
+
 
 ## What it can't do yet
 
