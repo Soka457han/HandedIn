@@ -12,6 +12,8 @@
 //   POST /api/verify             {fileHash, who?} -> {found, id, height, time, tx, assignment, wallet, later}: the
 //                                file's first receipt (`later` counts the copies after it), or with `who` (a key
 //                                hash or wallet who) that student's newest.
+//   GET  /api/receipts?limit=n  {total, receipts: [{id, time, tx, evmTx, assignment, wallet, who, fileHash, ...}]}: the
+//                                newest hand-ins (24 by default, at most 48), newest first.
 //   POST /api/drill              {kind: "forged-teacher"} -> a forged "extend the deadline" command, sent for real
 //                                so the refusal lands on chain.
 //
@@ -22,7 +24,7 @@ import { readFileSync } from "node:fs";
 import { hexToBytes } from "viem";
 import {
   EXPLORER, HANDIN_GAS, COMMAND_GAS, TEACHER_PUB, abi, read, call, relay, deployment, contractAddress, dryRun,
-  sendEvm, ensureRelayWindow, findHandIn, receiptFromLogs, REST,
+  sendEvm, ensureRelayWindow, findHandIn, receiptFromLogs, recentHandIns, REST,
 } from "./chain.mjs";
 import { evmWindowStatus } from "@qorechain/evm/window";
 import { signCommand, handInMessage, keyHash } from "./signer.mjs";
@@ -77,6 +79,7 @@ export const deps = {
   studentNonce: (key) => read("studentNonce", [key]),
   findHandIn,
   receiptFromLogs,
+  recentHandIns,
   evmWindow: (address) => evmWindowStatus({ rest: REST, address }),
   /** The teacher's public key with a signature from a key made up on the spot: "extend the closed assignment by a day". */
   forgedTeacher: async () => {
@@ -255,6 +258,14 @@ export async function handleVerify(req, res) {
   if (!str(fileHash, HASH)) return json(res, 400, { error: "fileHash must be a sha256 (0x + 64 hex)" });
   if (who !== undefined && !str(who, HASH)) return json(res, 400, { error: "who must be a 32-byte key hash or wallet who (0x + 64 hex)" });
   try { return json(res, 200, await deps.findHandIn({ fileHash, who })); }
+  catch (e) { return json(res, ...failure(e)); }
+}
+
+export async function handleReceipts(req, res) {
+  if (throttled(req, res)) return;
+  const limit = new URL(req.url ?? "/", "http://x").searchParams.get("limit");
+  if (limit !== null && !/^[1-9]\d{0,3}$/.test(limit)) return json(res, 400, { error: "limit must be a whole number above 0 (at most 48 are sent)" });
+  try { return json(res, 200, await deps.recentHandIns(Math.min(Number(limit ?? 24), 48))); }
   catch (e) { return json(res, ...failure(e)); }
 }
 

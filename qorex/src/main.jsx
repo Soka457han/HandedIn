@@ -2,7 +2,7 @@
 // The wallet setup (RainbowKit + wagmi + @qorechain/qorex-rainbowkit) is adapted from QoreChain's
 // workshop-1/02-qday-guestbook web app, github.com/qorechain/build-before-qday (Apache-2.0; its files carry no other licence).
 import "@rainbow-me/rainbowkit/styles.css";
-import { ConnectButton, RainbowKitProvider, connectorsForWallets, darkTheme, lightTheme } from "@rainbow-me/rainbowkit";
+import { ConnectButton, RainbowKitProvider, connectorsForWallets, darkTheme } from "@rainbow-me/rainbowkit";
 import { qorechainTestnet, qorexWallet } from "@qorechain/qorex-rainbowkit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect, useState } from "react";
@@ -213,7 +213,7 @@ createRoot(document.getElementById("root")).render(
   <StrictMode>
     <WagmiProvider config={config}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider theme={{ lightMode: lightTheme({ accentColor: "#1f5f8b" }), darkMode: darkTheme({ accentColor: "#7cb8e4", accentColorForeground: "#10202c" }) }}>
+        <RainbowKitProvider theme={darkTheme({ accentColor: "#f26b1d", accentColorForeground: "#0d0d0f" })}>
           <App />
         </RainbowKitProvider>
       </QueryClientProvider>

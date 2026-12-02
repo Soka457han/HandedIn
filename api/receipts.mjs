@@ -1,0 +1,7 @@
+// Vercel function: GET /api/receipts. See api.mjs.
+import { handleReceipts, json } from "../dist/api.bundle.mjs"; // built by `npm run bundle` (see vercel.json)
+
+export default async function handler(req, res) {
+  if (req.method !== "GET") return json(res, 405, { error: "GET only" });
+  try { await handleReceipts(req, res); } catch (e) { if (!res.headersSent) json(res, 500, { error: "server error" }); }
+}

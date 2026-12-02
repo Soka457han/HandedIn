@@ -54,7 +54,7 @@ async function api(path, body) {
 const txLink = (tx) => (tx && !String(tx).startsWith("0x")
   ? `<a href="${ST.explorer}${esc(tx)}?network=testnet" target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span class="sr">(opens in a new tab)</span></a>` : "");
 function receiptCard(r, title) {
-  return `<div class="card ok"><h3>${esc(title)}</h3>
+  return `<div class="res ok"><h3>${esc(title)}</h3>
     <p class="big">Receipt #${esc(r.id)}</p>
     ${r.later ? `<p>First hand-in of this file; ${esc(r.later)} later ${r.later === 1 ? "copy" : "copies"}.</p>` : ""}
     <dl><dt>Assignment</dt><dd>${esc(r.assignment)}</dd><dt>Block</dt><dd>${esc(r.height)}</dd><dt>Time</dt><dd>${esc(utc(r.time))}</dd></dl>
@@ -64,15 +64,15 @@ function receiptCard(r, title) {
 }
 function resultCard(r) {
   if (r.ok && r.receipt?.found) return receiptCard(r.receipt, r.duplicate ? "Already handed in. Here is your receipt." : "Handed in.");
-  if (r.ok) return `<div class="card ok"><h3>Handed in.</h3><p>The receipt will show in Verify in a minute.</p><p>${txLink(r.tx)}</p></div>`;
+  if (r.ok) return `<div class="res ok"><h3>Handed in.</h3><p>The receipt will show in Verify in a minute.</p><p>${txLink(r.tx)}</p></div>`;
   if (r.error && r.gloss) {
-    return `<div class="card no"><h3>Refused: <code>${esc(r.error)}</code></h3><p>${esc(r.gloss)}</p>
+    return `<div class="res no"><h3>Refused: <code>${esc(r.error)}</code></h3><p>${esc(r.gloss)}</p>
       <p class="small">${r.tx ? "The transaction landed on chain and the contract refused it." : "Refused by a dry run on the chain, so no fee was paid and nothing was sent."}</p><p>${txLink(r.tx)}</p></div>`;
   }
-  return `<div class="card warn"><h3>That didn't work</h3><p>${esc(r.error ?? "Something went wrong.")}</p></div>`;
+  return `<div class="res warn"><h3>That didn't work</h3><p>${esc(r.error ?? "Something went wrong.")}</p></div>`;
 }
 const show = (id, html) => { $(id).innerHTML = html; };
-const working = (id, text) => show(id, `<div class="card"><p><span class="spin" aria-hidden="true"></span> ${esc(text)}</p></div>`);
+const working = (id, text) => show(id, `<div class="res"><p><span class="spin" aria-hidden="true"></span> ${esc(text)}</p></div>`);
 
 function setBusy(on) {
   busy = on;
@@ -136,7 +136,7 @@ async function verify(file) {
     working("verify-result", "Looking for its receipt…");
     const r = await api("/api/verify", { fileHash: hash });
     if (r.found) show("verify-result", receiptCard(r, `Handed in for assignment ${r.assignment}.`));
-    else if (r.found === false) show("verify-result", `<div class="card warn"><h3>No receipt for this file.</h3><p>Nobody has handed in these exact bytes through Handed In. Change one character and the fingerprint changes.</p></div>`);
+    else if (r.found === false) show("verify-result", `<div class="res warn"><h3>No receipt for this file.</h3><p>Nobody has handed in these exact bytes through Handed In. Change one character and the fingerprint changes.</p></div>`);
     else show("verify-result", resultCard(r));
   } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
@@ -165,6 +165,43 @@ async function drillTeacher() {
   finally { setBusy(false); }
 }
 
+// ---- Receipts: the newest hand-ins as cards. The pictures are drawn from the key hash and the file hash.
+const bytes = (hex) => hex.slice(2).match(/../g).map((b) => parseInt(b, 16));
+/** A 5×5 mirrored identicon from a key hash. */
+function identicon(hex, size = 22) {
+  const b = bytes(hex), fill = `hsl(${(b[0] * 360) / 256} 70% 60%)`;
+  let cells = "";
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
+    if (b[1 + y * 3 + x] & 1) for (const xx of new Set([x, 4 - x])) cells += `<rect x="${xx + 1}" y="${y + 1}" width="1" height="1"/>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 7 7" aria-hidden="true"><g fill="${fill}">${cells}</g></svg>`;
+}
+/** A 4×4 colour grid from a file hash. */
+function fileTile(hex) {
+  const b = bytes(hex);
+  let cells = "";
+  for (let i = 0; i < 16; i++) cells += `<rect x="${(i % 4) * 12}" y="${Math.floor(i / 4) * 12}" width="12" height="12" fill="hsl(${(b[i * 2] * 360) / 256} ${45 + (b[i * 2 + 1] % 30)}% ${35 + (b[i * 2 + 1] % 25)}%)"/>`;
+  return `<svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">${cells}</svg>`;
+}
+function receiptTile(r) {
+  const tx = r.tx && !String(r.tx).startsWith("0x")
+    ? `<a href="${ST.explorer}${esc(r.tx)}?network=testnet" target="_blank" rel="noopener">TX<span aria-hidden="true"> ↗</span><span class="sr">for receipt ${esc(r.id)} (opens in a new tab)</span></a>` : "";
+  return `<li class="rc">
+    <div class="rc-h">${identicon(r.who)}<code>k=${esc(r.who.slice(2, 6))}…</code></div>
+    <div class="rc-b">${fileTile(r.fileHash)}<div><h3>Assignment ${esc(r.assignment)} · Receipt #${esc(r.id)}</h3>
+      <p class="small">Handed in ${esc(utc(r.time).replace(/:\d\d UTC$/, " UTC"))}</p></div></div>
+    <ul class="pills"><li class="pill grey">${r.wallet ? "QoreX wallet" : "browser key"}</li><li class="pill live">on time</li></ul>
+    <div class="rc-f"><span>block ${esc(r.height)}</span>${tx}</div></li>`;
+}
+async function loadReceipts() {
+  const r = await api("/api/receipts").catch((e) => ({ error: e.message }));
+  if (!Array.isArray(r.receipts)) { show("receipts-out", resultCard(r)); $("receipts-n").textContent = "?"; $("count-n").textContent = "?"; return; }
+  $("receipts-n").textContent = r.total;
+  $("count-n").textContent = r.total;
+  show("receipts-out", r.receipts.length ? `<ul class="grid">${r.receipts.map(receiptTile).join("")}</ul>`
+    : `<p class="small">No receipts yet. Be the first to hand in.</p>`);
+}
+
 // ---- Tabs (WAI-ARIA tabs pattern: arrow keys move between tabs)
 function tabs() {
   const list = [...document.querySelectorAll('[role="tab"]')];
@@ -175,6 +212,12 @@ function tabs() {
       $(x.getAttribute("aria-controls")).hidden = !on;
     }
   };
+  // Links in the top bar, the hero and the text open a tab too.
+  for (const a of document.querySelectorAll("a[data-tab]")) {
+    a.addEventListener("click", (e) => { e.preventDefault(); const t = $(a.dataset.tab); select(t); t.focus(); t.scrollIntoView({ block: "start" }); history.replaceState(null, "", `#${t.id}`); });
+  }
+  const start = list.find((t) => `#${t.id}` === location.hash);
+  if (start) select(start);
   for (const t of list) {
     t.addEventListener("click", () => select(t));
     t.addEventListener("keydown", (e) => {
@@ -195,8 +238,13 @@ async function main() {
   ST = st;
   $("open-id").textContent = ST.demo.openId;
   $("closed-id").textContent = ST.demo.closedId;
-  $("contract").firstChild.textContent = ST.contract;
-  $("contract").href = `https://explore.qore.network/address/${ST.contract}?network=testnet`;
+  for (const e of document.querySelectorAll(".open-id")) e.textContent = ST.demo.openId;
+  for (const e of document.querySelectorAll(".closed-id")) e.textContent = ST.demo.closedId;
+  for (const id of ["contract", "side-contract"]) {
+    $(id).firstChild.textContent = ST.contract;
+    $(id).href = `https://explore.qore.network/address/${ST.contract}?network=testnet`;
+  }
+  loadReceipts();
   $("hand-file").addEventListener("change", (e) => pickFile(e.target, $("hand-file-out"), (h) => { myHash = h; setBusy(busy); }));
   $("hand-in").addEventListener("click", () => handIn(false));
   $("hand-late").addEventListener("click", () => handIn(true));
