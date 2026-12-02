@@ -7,7 +7,7 @@ const PQC_VERIFY = "0x0000000000000000000000000000000000000a01";
 const PQC_KEYS = "0x0000000000000000000000000000000000000a02";
 const BRIDGE = "0x0000000000000000000000000000000000000901";
 const KEY = "0xc0ffee" as Hex;
-const Op = { Open: 0, Extend: 1, Enrol: 2, Unenrol: 3, EnrolWallet: 4, RotateTeacherKey: 5 } as const;
+const Op = { Open: 0, Extend: 1, Enrol: 2, Unenrol: 3, EnrolWallet: 4, RotateTeacherKey: 5, UnenrolWallet: 6 } as const;
 // The mock precompile accepts keccak256("ok", key, message) as a signature by `key`.
 const mockSig = (key: Hex, msg: Hex) => keccak256(encodePacked(["string", "bytes", "bytes"], ["ok", key, msg]));
 
@@ -92,6 +92,21 @@ describe("HandIn teacher commands", async () => {
     const w = "0x00000000000000000000000000000000000000aa";
     await cmd(Op.EnrolWallet, encodeAbiParameters([{ type: "address" }], [w]));
     assert.equal(await hand.read.enrolledWallet([w]), true);
+  });
+
+  it("logs each command's args", async () => {
+    const h = keccak256("0x1234");
+    const txHash = await cmd(Op.Enrol, hashArg(h));
+    const [ev] = await pub.getContractEvents({ address: hand.address, abi: hand.abi, eventName: "Command", fromBlock: (await pub.getTransactionReceipt({ hash: txHash })).blockNumber });
+    assert.deepEqual([ev.args.op, ev.args.nonce, ev.args.args], [Op.Enrol, 0n, hashArg(h)]);
+  });
+
+  it("refuses a zero key hash for RotateTeacherKey and Enrol", async () => {
+    const zero = hashArg(`0x${"0".repeat(64)}`);
+    await viem.assertions.revertWithCustomError(cmd(Op.RotateTeacherKey, zero), hand, "BadKeyHash");
+    await viem.assertions.revertWithCustomError(cmd(Op.Enrol, zero), hand, "BadKeyHash");
+    assert.equal(await hand.read.teacherKeyHash(), keccak256(KEY));
+    assert.equal(await hand.read.nonce(), 0n);
   });
 
   it("MockBridge counts up and refuses the fail payload", async () => {
@@ -198,6 +213,36 @@ describe("HandIn teacher commands", async () => {
       assert.equal(await hand.read.studentNonce([keccak256(stranger)]), 1n);
     });
 
+    it("an unenrolled key is revoked, even in a self-enrol class, until enrolled again", async () => {
+      await cmd(Op.Open, openArgs(5n, (await now()) + 3600n, true));
+      await cmd(Op.Unenrol, hashArg(sHash));
+      assert.equal(await hand.read.revoked([sHash]), true);
+      const b = await viem.getContractAt("MockBridge", BRIDGE);
+      const counter = await b.read.counter();
+      await viem.assertions.revertWithCustomError(handIn(5n), hand, "KeyRevoked");
+      await viem.assertions.revertWithCustomError(handIn(3n), hand, "KeyRevoked");
+      await minedRevert(async () => hand.write.handIn([5n, FILE, STUDENT, await studentSig(5n, FILE)], { gas: 3_000_000n }));
+      assert.equal(await hand.read.studentNonce([sHash]), 0n);
+      assert.equal(await b.read.counter(), counter);
+      await cmd(Op.Enrol, hashArg(sHash));
+      assert.equal(await hand.read.revoked([sHash]), false);
+      await handIn(5n);
+    });
+
+    it("a key hands in at most MAX_HANDINS times per assignment", async () => {
+      assert.equal(await hand.read.MAX_HANDINS(), 3);
+      for (let i = 0; i < 3; i++) await handIn(3n);
+      assert.equal(await hand.read.handInCount([3n, sHash]), 3);
+      const b = await viem.getContractAt("MockBridge", BRIDGE);
+      const counter = await b.read.counter();
+      await viem.assertions.revertWithCustomError(handIn(3n), hand, "TooManyHandIns");
+      await minedRevert(async () => hand.write.handIn([3n, FILE, STUDENT, await studentSig(3n, FILE)], { gas: 3_000_000n }));
+      assert.equal(await hand.read.studentNonce([sHash]), 3n);
+      assert.equal(await b.read.counter(), counter);
+      await cmd(Op.Open, openArgs(4n, (await now()) + 3600n));
+      await handIn(4n); // the limit is per assignment
+    });
+
     it("a Native refusal undoes the EVM side", async () => {
       await viem.assertions.revertWithCustomError(hand.write.drillNativeRefuses(), hand, "BridgeCallFailed");
       await minedRevert(() => hand.write.drillNativeRefuses({ gas: 3_000_000n }));
@@ -241,6 +286,22 @@ describe("HandIn teacher commands", async () => {
         await cmd(Op.Open, openArgs(6n, (await now()) + 3600n, true));
         await hand.write.handInFromWallet([6n, FILE], { account: stranger.account });
         assert.equal(await hand.read.walletHandedIn([6n, stranger.account.address]), true);
+      });
+
+      it("an unenrolled wallet is revoked, even in a self-enrol class, until enrolled again", async () => {
+        const w = encodeAbiParameters([{ type: "address" }], [wallet.account.address]);
+        await cmd(Op.Open, openArgs(6n, (await now()) + 3600n, true));
+        await cmd(Op.UnenrolWallet, w);
+        assert.equal(await hand.read.enrolledWallet([wallet.account.address]), false);
+        assert.equal(await hand.read.revokedWallet([wallet.account.address]), true);
+        const before = await bridgeState();
+        await viem.assertions.revertWithCustomError(fromWallet(6n), hand, "KeyRevoked");
+        await minedRevert(() => fromWallet(6n, FILE, { gas: 3_000_000n }));
+        assert.equal(await hand.read.walletHandedIn([6n, wallet.account.address]), false);
+        assert.deepEqual(await bridgeState(), before);
+        await cmd(Op.EnrolWallet, w);
+        assert.equal(await hand.read.revokedWallet([wallet.account.address]), false);
+        await fromWallet(6n);
       });
 
       it("a wallet without a registered key is refused", async () => {

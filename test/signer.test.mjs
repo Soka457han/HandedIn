@@ -19,7 +19,9 @@ test("signer messages match the contract byte for byte", async () => {
   const [wallet] = await viem.getWalletClients();
   const k = keyHash(keysFromSeed(randomBytes(32).toString("hex")).publicKey);
 
-  assert.deepEqual(OPS, ["Open", "Extend", "Enrol", "Unenrol", "EnrolWallet", "RotateTeacherKey"]);
+  assert.deepEqual(OPS, ["Open", "Extend", "Enrol", "Unenrol", "EnrolWallet", "RotateTeacherKey", "UnenrolWallet"]);
+  const w = encodeArgs("UnenrolWallet", [wallet.account.address]);
+  assert.equal(commandMessage(31337, hand.address, "UnenrolWallet", keccak256(w), 1), await hand.read.commandMessage([6, keccak256(w), 1n]));
   const args = encodeArgs("Open", [7n, 2000000000n, true]);
   assert.equal(commandMessage(31337, hand.address, 0, keccak256(args), 5), await hand.read.commandMessage([0, keccak256(args), 5n]));
   assert.equal(handInMessage(31337, hand.address, 7n, fileHash, k, 3), await hand.read.handInMessage([7n, fileHash, k, 3n]));
@@ -35,6 +37,7 @@ test("encodeArgs matches the abi each op decodes", () => {
   assert.equal(encodeArgs("Extend", [7n, 9n]), encodeAbiParameters([{ type: "uint64" }, { type: "uint64" }], [7n, 9n]));
   assert.equal(encodeArgs("Enrol", [fileHash]), encodeAbiParameters([{ type: "bytes32" }], [fileHash]));
   assert.equal(encodeArgs("EnrolWallet", [addr]), encodeAbiParameters([{ type: "address" }], [addr]));
+  assert.equal(encodeArgs("UnenrolWallet", [addr]), encodeAbiParameters([{ type: "address" }], [addr]));
   assert.throws(() => encodeArgs("Steal", []), /unknown op/);
   assert.throws(() => keysFromSeed("not a key"), /64 characters/);
 });

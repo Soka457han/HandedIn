@@ -3,10 +3,10 @@ import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { encodePacked, encodeAbiParameters, toHex, hexToBytes, keccak256 } from "viem";
 
 /** Same order as HandIn.Op. */
-export const OPS = ["Open", "Extend", "Enrol", "Unenrol", "EnrolWallet", "RotateTeacherKey"];
+export const OPS = ["Open", "Extend", "Enrol", "Unenrol", "EnrolWallet", "RotateTeacherKey", "UnenrolWallet"];
 const ARG_TYPES = {
   Open: ["uint64", "uint64", "bool"], Extend: ["uint64", "uint64"], Enrol: ["bytes32"], Unenrol: ["bytes32"],
-  EnrolWallet: ["address"], RotateTeacherKey: ["bytes32"],
+  EnrolWallet: ["address"], RotateTeacherKey: ["bytes32"], UnenrolWallet: ["address"],
 };
 const opName = (op) => {
   const name = typeof op === "number" ? OPS[op] : op;

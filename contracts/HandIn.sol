@@ -16,7 +16,7 @@ interface IQorePqcKeys {
 contract HandIn {
     IQorePQC internal constant PQC_VERIFY = IQorePQC(0x0000000000000000000000000000000000000a01);
 
-    enum Op { Open, Extend, Enrol, Unenrol, EnrolWallet, RotateTeacherKey }
+    enum Op { Open, Extend, Enrol, Unenrol, EnrolWallet, RotateTeacherKey, UnenrolWallet } // append only: signed messages carry the index
 
     struct Assignment { uint64 deadline; bool open; bool selfEnrol; }
 
@@ -37,7 +37,13 @@ contract HandIn {
     uint256 public drills;
     mapping(uint64 => mapping(address => bool)) public walletHandedIn;
 
-    event Command(Op indexed op, uint256 nonce);
+    // Unenrol revokes everywhere, self-enrol classes included, until the teacher enrols again.
+    mapping(bytes32 => bool) public revoked;
+    mapping(address => bool) public revokedWallet;
+    uint8 public constant MAX_HANDINS = 3; // per key per assignment, so a stolen key can't spam receipts
+    mapping(uint64 => mapping(bytes32 => uint8)) public handInCount;
+
+    event Command(Op indexed op, uint256 nonce, bytes args);
     event HandedIn(uint64 indexed id, bytes32 indexed who, bytes32 indexed fileHash, bool wallet, bytes nativeReply);
 
     error BadTeacherSignature();
@@ -54,6 +60,9 @@ contract HandIn {
     error NoPqcKey();
     error KeyNotProven();
     error AlreadyHandedIn();
+    error KeyRevoked();
+    error TooManyHandIns();
+    error BadKeyHash();
 
     constructor(bytes32 teacherKeyHash_, string memory receipts_) {
         teacherKeyHash = teacherKeyHash_;
@@ -83,15 +92,28 @@ contract HandIn {
             if (deadline <= block.timestamp || deadline <= a.deadline) revert BadDeadline();
             a.deadline = deadline;
         } else if (op == Op.Enrol) {
-            enrolled[abi.decode(args, (bytes32))] = true;
+            bytes32 k = abi.decode(args, (bytes32));
+            if (k == 0) revert BadKeyHash();
+            enrolled[k] = true;
+            revoked[k] = false;
         } else if (op == Op.Unenrol) {
-            enrolled[abi.decode(args, (bytes32))] = false;
+            bytes32 k = abi.decode(args, (bytes32));
+            enrolled[k] = false;
+            revoked[k] = true;
         } else if (op == Op.EnrolWallet) {
-            enrolledWallet[abi.decode(args, (address))] = true;
+            address w = abi.decode(args, (address));
+            enrolledWallet[w] = true;
+            revokedWallet[w] = false;
+        } else if (op == Op.RotateTeacherKey) {
+            bytes32 k = abi.decode(args, (bytes32));
+            if (k == 0) revert BadKeyHash(); // no key hashes to zero: the contract would be bricked
+            teacherKeyHash = k;
         } else {
-            teacherKeyHash = abi.decode(args, (bytes32));
+            address w = abi.decode(args, (address));
+            enrolledWallet[w] = false;
+            revokedWallet[w] = true;
         }
-        emit Command(op, n);
+        emit Command(op, n, args);
     }
 
     function handInMessage(uint64 id, bytes32 fileHash, bytes32 keyHash, uint256 n) public view returns (bytes memory) {
@@ -105,10 +127,14 @@ contract HandIn {
         if (!a.open) revert Closed();
         if (block.timestamp > a.deadline) revert TooLate();
         bytes32 k = keccak256(pubkey);
+        if (revoked[k]) revert KeyRevoked();
         if (!enrolled[k] && !a.selfEnrol) revert NotEnrolled();
+        uint8 c = handInCount[id][k];
+        if (c >= MAX_HANDINS) revert TooManyHandIns();
         uint256 n = studentNonce[k];
         if (!PQC_VERIFY.pqcVerify(pubkey, sig, handInMessage(id, fileHash, k, n))) revert BadStudentSignature();
         studentNonce[k] = n + 1;
+        handInCount[id][k] = c + 1;
         reply = _receipt(id, k, fileHash, false);
     }
 
@@ -118,6 +144,7 @@ contract HandIn {
         Assignment memory a = assignments[id];
         if (!a.open) revert Closed();
         if (block.timestamp > a.deadline) revert TooLate();
+        if (revokedWallet[msg.sender]) revert KeyRevoked();
         if (!enrolledWallet[msg.sender] && !a.selfEnrol) revert NotEnrolled();
         if (walletHandedIn[id][msg.sender]) revert AlreadyHandedIn();
         (bool registered,,, bool proven) = PQC_KEYS.pqcKeyStatus(msg.sender);
