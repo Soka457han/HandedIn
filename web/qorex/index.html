@@ -69,8 +69,7 @@
 .copy{min-height:36px;padding:.25rem .8rem;border-radius:8px;border:1px solid var(--accent,#f26b1d);background:transparent;color:var(--accent,#f26b1d);font-weight:600;cursor:pointer}
 .copy:focus-visible{outline:2px solid var(--accent,#f26b1d);outline-offset:2px}
 </style>
-  <script type="module" crossorigin src="/qorex/assets/index-D6lIVx0i.js"></script>
-  <link rel="stylesheet" crossorigin href="/qorex/assets/index-Dn6Kqrs6.css">
+  <script type="module" crossorigin src="/qorex/assets/index-b_aYuN3q.js"></script>
 </head>
 <body>
 <header class="top"><div>
@@ -83,17 +82,16 @@
 <main>
   <span class="pill">Live on QoreChain testnet</span>
   <h1>Hand in from your QoreX wallet</h1>
-  <p class="lede">Your own QoreX account sends the hand-in. The chain writes the receipt only if that account has a post-quantum (ML-DSA-87) key registered and proven.</p>
+  <p class="lede">Your own QoreX account sends the hand-in as one QoreChain transaction, signed with its post-quantum key. The chain writes the receipt only if that account has a post-quantum (ML-DSA-87) key registered and proven.</p>
   <p class="small">No QoreX? <a href="/">Hand in on the main page</a> with a key made in your browser. The file itself never leaves your computer: only its sha256 goes on chain.</p>
   <section class="panel need" aria-labelledby="need-h">
     <h2 id="need-h">What you need</h2>
     <ul>
       <li>QoreX extension 0.4.5 or later, or the QoreX app 1.2.5 or later.</li>
       <li>Developer mode on in QoreX, then "Switch to testnet (diana)" pressed (<a href="https://github.com/qorechain/build-before-qday/tree/main/workshop-4/03-qorex-developer-mode">how</a>).</li>
-      <li>An EVM account with some test QOR. Get it free from the <a href="https://dashboard.qorechain.io/faucet">testnet faucet</a>.</li>
-      <li>A post-quantum (ML-DSA-87) key registered for that account. QoreX sets it up. If it's missing, this page tells you before you sign anything.</li>
-      <li>Check that the connected account is the one you registered: this page shows it in both forms (0x… and qor1…). In QoreX, EVM signing may use a separate EVM account. Send yourself a tiny amount from that account once so QoreX registers its key, or switch account.</li>
-    </ul>
+      <li>Your normal QoreX account with some test QOR. Get it free from the <a href="https://dashboard.qorechain.io/faucet">testnet faucet</a>. No Ethereum-type account is needed.</li>
+      <li>A post-quantum (ML-DSA-87) key registered for that account. QoreX registers it with the account's first send. If it's missing, this page tells you before you sign anything.</li>
+      </ul>
   </section>
   <div id="root"><p class="small">Loading the wallet connector…</p></div>
   <noscript><style>#root { display: none; }</style>
@@ -102,6 +100,6 @@
     <p>Testnet demo on QoreChain diana (EVM chain id 9800). Testnet QOR has no value.
       Each wallet hands in once per assignment: the first wallet receipt is final, so a stolen classical key can't replace it.</p>
   </footer>
-</main>
+</main>
 </body>
 </html>
