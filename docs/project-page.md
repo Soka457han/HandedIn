@@ -11,7 +11,7 @@ Handed In
 ## Tagline
 
 ```
-Steal a student's key. You still can't fake their homework.
+Steal a classical key. You still can't fake anyone's homework.
 ```
 
 ## Category
