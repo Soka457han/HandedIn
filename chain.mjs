@@ -17,6 +17,8 @@ export const REST = process.env.QORE_REST ?? "https://api-testnet.qore.host";
 export const RPC = process.env.QORE_RPC ?? "https://rpc-testnet.qore.host";
 export const EVM_RPC = process.env.QORE_EVM_RPC ?? "https://evm-testnet.qore.host";
 export const EXPLORER = "https://explore.qore.network/tx/";
+/** A transaction on the explorer, opened on the testnet (the explorer reads ?network= and remembers it). */
+export const txUrl = (hash) => `${EXPLORER}${hash}?network=testnet`;
 export const RECEIPTS = "qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8";
 // Keys live outside the repo. teacher.env pays for deploy and teacher commands; relay.env pays for hand-ins.
 export const DIR = process.env.HANDEDIN_DIR ?? join(homedir(), ".config", "handedin");
@@ -126,7 +128,7 @@ export async function txEvents(hash) {
     }
     await new Promise((s) => setTimeout(s, 3000));
   }
-  throw new Error(`tx ${hash} is not in a block after 60 s; look it up at ${EXPLORER}${hash}`);
+  throw new Error(`tx ${hash} is not in a block after 60 s; look it up at ${txUrl(hash)}`);
 }
 
 /** The native transaction that carried an EVM transaction: the explorer looks transactions up by native hash. */

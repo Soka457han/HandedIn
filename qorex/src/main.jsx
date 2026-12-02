@@ -62,7 +62,7 @@ function Receipt({ r, explorer }) {
         <dt>Assignment</dt><dd>{r.assignment}</dd><dt>Block</dt><dd>{r.height}</dd><dt>Time</dt><dd>{utc(r.time)}</dd>
       </dl>
       <p>Receipt #{r.id} is now in a Native contract nobody can edit.</p>
-      {r.tx && <p><a href={`${explorer}${r.tx}`} target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span className="sr">(opens in a new tab)</span></a></p>}
+      {r.tx && <p><a href={`${explorer}${r.tx}?network=testnet`} target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span className="sr">(opens in a new tab)</span></a></p>}
       <p className="small">Note on the Native side: <code>{r.note}</code></p>
     </div>
   );

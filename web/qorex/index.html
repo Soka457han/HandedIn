@@ -58,8 +58,10 @@
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   footer { margin-top: 2rem; }
+  .need ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+  .need li { margin: .2rem 0; }
 </style>
-  <script type="module" crossorigin src="/qorex/assets/index-CsqbceQL.js"></script>
+  <script type="module" crossorigin src="/qorex/assets/index-CBGxGVfN.js"></script>
   <link rel="stylesheet" crossorigin href="/qorex/assets/index-Dn6Kqrs6.css">
 </head>
 <body>
@@ -68,9 +70,20 @@
   <h1>Hand in from your QoreX wallet</h1>
   <p class="lede">Your own QoreX account sends the hand-in. The chain writes the receipt only if that account has a post-quantum (ML-DSA-87) key registered and proven.</p>
   <p class="small">No QoreX? <a href="/">Hand in on the main page</a> with a key made in your browser. The file itself never leaves your computer: only its sha256 goes on chain.</p>
-  <div id="root"><p class="small">Loading…</p></div>
+  <section class="panel need" aria-labelledby="need-h">
+    <h2 id="need-h">What you need</h2>
+    <ul>
+      <li>QoreX extension 0.4.5 or later, or the QoreX app 1.2.5 or later.</li>
+      <li>Developer mode on in QoreX, then "Switch to testnet (diana)" pressed (<a href="https://github.com/qorechain/build-before-qday/tree/main/workshop-4/03-qorex-developer-mode">how</a>).</li>
+      <li>An EVM account with some test QOR. Get it free from the <a href="https://dashboard.qorechain.io/faucet">testnet faucet</a>.</li>
+      <li>A post-quantum (ML-DSA-87) key registered for that account. QoreX sets it up. If it's missing, this page tells you before you sign anything.</li>
+    </ul>
+  </section>
+  <div id="root"><p class="small">Loading the wallet connector…</p></div>
+  <noscript><style>#root { display: none; }</style>
+    <p class="err">This page needs JavaScript to talk to QoreX. To see what it does, read the <a href="https://github.com/Soka457han/HandedIn/blob/main/docs/QOREX.md">QoreX notes</a>.</p></noscript>
   <footer class="small">
-    <p>Testnet demo on QoreChain diana (EVM chain id 9800). Testnet QOR has no value. QoreX needs Developer mode on and "Switch to testnet (diana)" pressed.
+    <p>Testnet demo on QoreChain diana (EVM chain id 9800). Testnet QOR has no value.
       Each wallet hands in once per assignment: the first wallet receipt is final, so a stolen classical key can't replace it.</p>
   </footer>
 </main>

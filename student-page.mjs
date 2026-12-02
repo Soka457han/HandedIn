@@ -11,11 +11,10 @@ const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const randomSeed = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 const utc = (iso) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : "");
 
-let ST = null, keys = null, persisted = true, myHash = null, busy = false;
+let ST = null, keys = null, seed = null, persisted = true, myHash = null, busy = false;
 
 // ---- The student key: one per browser, made on the first visit.
 function loadKey() {
-  let seed = null;
   try { seed = localStorage.getItem(STORE); } catch { /* storage blocked */ }
   if (!/^[0-9a-f]{64}$/.test(seed ?? "")) {
     seed = randomSeed();
@@ -27,6 +26,23 @@ function loadKey() {
   if (!persisted) $("fp-note").textContent = "This browser won't save it, so it lasts until you close the tab.";
 }
 
+// ---- Key backup: the 64-hex seed, copied out or pasted back in.
+async function copyKey() {
+  try { await navigator.clipboard.writeText(seed); $("key-out").textContent = "Copied. Keep it somewhere private."; }
+  catch { $("key-out").textContent = `Copy didn't work here. Your key code: ${seed}`; }
+}
+function useSavedKey() {
+  if (busy) return;
+  const code = (prompt("Paste your 64-character key code") ?? "").trim().toLowerCase();
+  if (!code) return;
+  if (!/^[0-9a-f]{64}$/.test(code)) { $("key-out").textContent = "That isn't a key code: it should be 64 characters, 0-9 and a-f."; return; }
+  try { localStorage.setItem(STORE, code); } catch { /* storage blocked: still use it for this tab */ }
+  seed = code;
+  keys = keysFromSeed(seed);
+  $("fp").textContent = `k=${keyHash(keys.publicKey).slice(2, 18)}`;
+  $("key-out").textContent = "Done. This browser now uses your saved key.";
+}
+
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   let data = {};
@@ -36,7 +52,7 @@ async function api(path, body) {
 
 // ---- Result cards
 const txLink = (tx) => (tx && !String(tx).startsWith("0x")
-  ? `<a href="${ST.explorer}${esc(tx)}" target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span class="sr">(opens in a new tab)</span></a>` : "");
+  ? `<a href="${ST.explorer}${esc(tx)}?network=testnet" target="_blank" rel="noopener">See the transaction on the explorer<span aria-hidden="true"> ↗</span><span class="sr">(opens in a new tab)</span></a>` : "");
 function receiptCard(r, title) {
   return `<div class="card ok"><h3>${esc(title)}</h3>
     <p class="big">Receipt #${esc(r.id)}</p>
@@ -60,7 +76,8 @@ const working = (id, text) => show(id, `<div class="card"><p><span class="spin" 
 
 function setBusy(on) {
   busy = on;
-  for (const b of document.querySelectorAll("button.act")) b.disabled = on || (b.dataset.needsFile === "1" && !myHash);
+  for (const b of document.querySelectorAll("button[data-needs-file], #drill-student, #drill-teacher")) b.disabled = on || (b.dataset.needsFile === "1" && !myHash);
+  $("why-off").textContent = on ? "Wait for this step to finish." : myHash ? "" : "Pick a file first.";
 }
 
 // ---- Hand in
@@ -124,7 +141,7 @@ async function verify(file) {
   } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 
-// ---- Stolen-key drill
+// ---- Watch a fake fail (the stolen-key drill)
 async function drillStudent() {
   if (busy || !ST) return;
   setBusy(true);
@@ -178,7 +195,8 @@ async function main() {
   ST = st;
   $("open-id").textContent = ST.demo.openId;
   $("closed-id").textContent = ST.demo.closedId;
-  $("contract").textContent = ST.contract;
+  $("contract").firstChild.textContent = ST.contract;
+  $("contract").href = `https://explore.qore.network/address/${ST.contract}?network=testnet`;
   $("hand-file").addEventListener("change", (e) => pickFile(e.target, $("hand-file-out"), (h) => { myHash = h; setBusy(busy); }));
   $("hand-in").addEventListener("click", () => handIn(false));
   $("hand-late").addEventListener("click", () => handIn(true));
@@ -191,4 +209,6 @@ async function main() {
   $("drill-teacher").addEventListener("click", drillTeacher);
   setBusy(false);
 }
+$("key-copy").addEventListener("click", copyKey);
+$("key-load").addEventListener("click", useSavedKey);
 main().catch((e) => show("hand-result", resultCard({ error: e.message })));

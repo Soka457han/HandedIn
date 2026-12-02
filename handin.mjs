@@ -28,7 +28,7 @@ import { decodeEventLog, toHex, hexToString } from "viem";
 import { generateMnemonic, fetchPqcStatus, buildRegisterPqcKeyMsg, signProofOfPossession } from "@qorechain/sdk";
 import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import {
-  CHAIN_ID, REST, RECEIPTS, DIR, TEACHER_ENV, RELAY_ENV, TEACHER_SIGN, STUDENTS, EXPLORER, HANDIN_GAS, COMMAND_GAS, pub, abi,
+  CHAIN_ID, REST, RECEIPTS, DIR, TEACHER_ENV, RELAY_ENV, TEACHER_SIGN, STUDENTS, txUrl, HANDIN_GAS, COMMAND_GAS, pub, abi,
   read, call, teacher, relay, deployment, saveDeployment, contractAddress, balanceQor, broadcast,
   openWindow, windowStatus, relayWindow, sendEvm, deployHandIn, dryRun, txEvents, findHandIn,
 } from "./chain.mjs";
@@ -57,7 +57,7 @@ const ctx = async () => ({ chainId: 9800, contract: contractAddress() });
 
 const show = (r, what) => {
   console.log(r.ok ? `  ${what}: DONE` : `  ${what}: REFUSED BY ${String(r.by ?? "the chain").toUpperCase()}: ${r.reason}`);
-  if (r.tx) console.log(`      ${EXPLORER}${r.tx}`);
+  if (r.tx) console.log(`      ${txUrl(r.tx)}`);
   if (r.evmTx) console.log(`      EVM tx ${r.evmTx}`);
   if (!r.ok) process.exitCode = 1;
   return r;
@@ -112,7 +112,7 @@ const cmds = {
       const msg = buildRegisterPqcKeyMsg(acc.cosmos, { pqcKeypair: acc.pqc, proofOfPossession: pop });
       const res = await broadcast(acc, [msg], "register ML-DSA-87 key", "classical");
       if (!res.code) await txEvents(res.transactionHash); // throws unless it is in a block with code 0
-      console.log(res.code === 0 ? `${n}: ML-DSA-87 key registered  ${EXPLORER}${res.transactionHash}` : `${n}: REFUSED code ${res.code}: ${res.rawLog}`);
+      console.log(res.code === 0 ? `${n}: ML-DSA-87 key registered  ${txUrl(res.transactionHash)}` : `${n}: REFUSED code ${res.code}: ${res.rawLog}`);
       if (res.code) process.exitCode = 1;
     }
   },
@@ -133,14 +133,14 @@ const cmds = {
     const [who, opts] = plans[mode]();
     const res = await openWindow(await who(), opts);
     if (res.code) { console.log(`REFUSED code ${res.code}: ${res.rawLog}`); process.exitCode = 1; return; }
-    console.log(`${mode} window opened${opts.targets ? ` for ${opts.targets[0]} only` : ""}: ${opts.blocks} blocks, ${opts.maxTxs} txs  ${EXPLORER}${res.transactionHash}`);
+    console.log(`${mode} window opened${opts.targets ? ` for ${opts.targets[0]} only` : ""}: ${opts.blocks} blocks, ${opts.maxTxs} txs  ${txUrl(res.transactionHash)}`);
   },
   async deploy() {
     if (deployment()?.contract) throw new Error(`already deployed at ${deployment().contract}; move deployments.json away to redeploy`);
     const t = await teacher(), teacherKeyHash = keyHash(teacherKeys().publicKey);
     const d = await deployHandIn(t, [teacherKeyHash, RECEIPTS]);
     saveDeployment({ network: CHAIN_ID, evmChainId: 9800, ...d, teacherKeyHash, receipts: RECEIPTS, teacher: t.cosmos, relay: (await relay()).cosmos });
-    console.log(`HandIn ${d.contract}  block ${d.deployBlock}  ${EXPLORER}${d.deployTx}`);
+    console.log(`HandIn ${d.contract}  block ${d.deployBlock}  ${txUrl(d.deployTx)}`);
   },
   async open(id, minutes, flag) {
     const deadline = (await chainNow()) + BigInt(Math.round(Number(minutes) * 60));
@@ -170,7 +170,7 @@ const cmds = {
   async verify(file) {
     const fileHash = sha256(file), hit = await findHandIn({ fileHash });
     console.log(hit.found ? `Handed in: receipt #${hit.id} at block ${hit.height}: ${hit.note}` : `No receipt from Handed In for this file (sha256 ${fileHash.slice(2)})`);
-    if (hit.found) console.log(`      assignment ${hit.assignment}, ${hit.time}  ${EXPLORER}${hit.tx}`);
+    if (hit.found) console.log(`      assignment ${hit.assignment}, ${hit.time}  ${txUrl(hit.tx)}`);
     if (hit.later) console.log(`      the first hand-in of this file; ${hit.later} later ${hit.later === 1 ? "copy" : "copies"}`);
     if (!hit.found) process.exitCode = 1;
   },
