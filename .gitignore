@@ -6,3 +6,6 @@ dist
 .superpowers
 web/student.js
 qorex/node_modules
+
+.vercel
+.env*
