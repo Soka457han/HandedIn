@@ -42,6 +42,7 @@ const REFUSED = {
   AlreadyHandedIn: <>Your wallet already handed in for this assignment. The first wallet receipt is final; use the {MAIN} to hand in again with your browser key.</>,
   TooLate: "The deadline has passed. Nothing was written on either side.",
   NotEnrolled: "This wallet isn't on the class list for that assignment.",
+  KeyRevoked: "This wallet was revoked by the teacher.",
   Closed: "That assignment isn't open.",
   UnknownAssignment: "There is no assignment with that number.",
   BridgeCallFailed: "The Native receipts contract said no, so nothing was written on either side.",

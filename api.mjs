@@ -47,6 +47,8 @@ const GLOSS = {
   BadStudentSignature: "This signature wasn't made by the student's post-quantum key.",
   BadTeacherSignature: "Only the teacher's post-quantum key can change a deadline.",
   NotEnrolled: "This student key isn't on the class list for that assignment.",
+  KeyRevoked: "This key was revoked by the teacher.",
+  TooManyHandIns: "This key has already handed in 3 times for this assignment.",
   Closed: "That assignment isn't open.",
   UnknownAssignment: "There is no assignment with that number.",
   BadDeadline: "A new deadline must be later than now and later than the old one.",

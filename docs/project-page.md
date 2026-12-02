@@ -41,13 +41,13 @@ A Node relay pays fees from a scoped EVM window that admits only HandIn. It dry-
 
 QoreChain features used: pqcVerify and pqcKeyStatus, Cross-VM calls into a Native contract, PQC key registration with proof of possession, hybrid ML-DSA-87 transactions, scoped EVM windows, a one-shot window requested through QoreX, Native smart queries, and @qorechain/sdk and @qorechain/evm 0.14. A second page hands in from a QoreX wallet with a registered post-quantum key; it has not been run with a real wallet yet.
 
-There are 69 tests (npx hardhat test). docs/PROOF.md lists 19 testnet transactions, including the demo, forged teacher and student signatures refused on chain, a late hand-in and the atomicity drill. npm run proof re-checks every row against the chain.
+There are 74 tests (npx hardhat test). docs/PROOF.md lists 21 testnet transactions, including the demo, forged teacher and student signatures refused on chain, a late hand-in, the atomicity drill, a revoked key and the 3-receipt cap. npm run proof re-checks every row against the chain.
 ```
 
 ## Contract addresses (testnet qorechain-diana, EVM chain id 9800)
 
 ```
-HandIn (EVM): 0xb697e84a48022dcb5dff179ca9cd8e846601efa2
+HandIn (EVM): 0xdd842cbe28470620b78e784e532549600fe38184
 qday-receipts (Native): qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8
 ```
 

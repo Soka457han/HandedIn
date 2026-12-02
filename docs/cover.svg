@@ -46,7 +46,7 @@
 
   <g transform="rotate(-4 640 470)" filter="url(#shadow)">
     <path d="M520 385 H760 V545 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 l-16 -12 l-16 12 Z" fill="#fbf9f4"/>
-    <text x="542" y="430" class="rhead">RECEIPT #93</text>
+    <text x="542" y="430" class="rhead">RECEIPT #104</text>
     <line x1="542" y1="446" x2="738" y2="446" stroke="#cfc9bd" stroke-width="2"/>
     <text x="542" y="478" class="rline">a=3</text>
     <text x="542" y="505" class="rline">k=de43b8f6…</text>

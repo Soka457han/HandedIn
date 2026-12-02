@@ -18,8 +18,9 @@ node handin.mjs hand-in 1 docs/demo/dbms-lab-3.sql --as alice
 node handin.mjs verify docs/demo/dbms-lab-3.sql
 node handin.mjs drill forged-teacher 1
 node handin.mjs drill late 1 docs/demo/dbms-lab-3.sql --as alice   # after the deadline: TooLate
+node handin.mjs unenrol alice              # revokes alice's key everywhere, self-enrol classes too (KeyRevoked)
 ```
 
 `verify` trusts only receipts whose Native `sender` is your HandIn contract's own account, which it works out from the contract address in `deployments.json`.
 
-`npm test` and `npm run proof` check our deployment, so run them with our `deployments.json` in place. The website's forged-teacher drill reads our `teacher.pub`.
+`npm test` and `npm run proof` check our deployment, so run them with our `deployments.json` in place (`npm run proof` also reads `deployments-v1.json` for the superseded v1 contract). The website's forged-teacher drill reads our `teacher.pub`.

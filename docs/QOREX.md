@@ -35,7 +35,7 @@ The student sees these limits in QoreX and approves them. The page then waits fo
 
 **If the window opened but the hand-in didn't go,** the page doesn't claim "nothing was sent". This happens when the student declines the hand-in or QoreX fails. The page says the approved window stays open for up to about 5 minutes and that nothing else was sent. Pressing again within that time reuses the window.
 
-**Not checked against a real QoreX yet.** The message bytes match the QoreChain SDK's own encoder (`test/qorex-window.test.mjs`). Whether QoreX 0.4.5 / 1.2.5 displays and signs `MsgOpenEVMWindow` from a website still has to be tested with a real wallet.
+**Not checked against a real QoreX yet.** The message bytes match the QoreChain SDK's own encoder (`test/qorex-window.test.mjs`). Whether QoreX 0.4.5 / 1.2.5 displays and signs `MsgOpenEVMWindow` from a website still has to be tested with a real wallet. QoreX signs EVM calls with its EVM (coin-60) account, so that account needs its own registered post-quantum key; QoreX 0.x has no native `signArbitrary`, and no native message calls an EVM contract as the native account in the same transaction. If the teacher unenrols a wallet, the contract refuses it everywhere, self-enrol classes included, and the page shows "This wallet was revoked by the teacher."
 
 Sources:
 - `@qorechain/qorex-rainbowkit` 0.1.0 and `@qorechain/qorex-types` 0.1.0 on npm (READMEs and `.d.ts`): the EIP-1193 methods, and `QorexNativeProvider.signAndBroadcast` and what it refuses.

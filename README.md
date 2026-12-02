@@ -2,7 +2,7 @@
 
 **Steal a classical key. You still can't fake anyone's homework.**
 
-**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 19 testnet transactions](docs/PROOF.md)**
+**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 21 testnet transactions](docs/PROOF.md)**
 
 ![Handed In: a receipt crosses from the EVM side to the Native side in one transaction](docs/cover.png)
 
@@ -18,10 +18,10 @@ Handed In gives the student a public receipt that can't be backdated, and nobody
 
 | | |
 |---|---|
-| **HandIn contract (EVM)** | `0xb697e84a48022dcb5dff179ca9cd8e846601efa2` on `qorechain-diana` (EVM chain id 9800) |
+| **HandIn contract (EVM)** | `0xdd842cbe28470620b78e784e532549600fe38184` (v2) on `qorechain-diana` (EVM chain id 9800). The first contract, v1, is superseded; its record is in [PROOF-v1.md](docs/PROOF-v1.md) |
 | **Receipts contract (Native)** | `qday-receipts` `qor1xjayq5ev55tkzpml9klxwyshr7gdrha0nurha9jhm0f0gdckksgs3gltw8` |
 | **Explorer** | Links end in `?network=testnet`, so they open on the testnet. A refused call shows code 0; the refusal is in its events ([why](docs/PROOF.md)) |
-| **Tests** | 69: 23 contract tests (with mock precompiles) and 46 for the signer, API, verify, proof checker and QoreX window |
+| **Tests** | 74: 28 contract tests (with mock precompiles) and 46 for the signer, API, verify, proof checker and QoreX window |
 
 ## Try it in two minutes
 
@@ -30,9 +30,9 @@ You need Node.js 24 and npm, and no keys or test QOR.
 ```sh
 git clone https://github.com/Soka457han/HandedIn.git && cd HandedIn
 npm ci
-npm test                                         # compiles HandIn and runs all 69 tests locally
-npm run proof                                    # checks every transaction in docs/PROOF.md against the testnet
-node handin.mjs verify docs/demo/dbms-lab-3.sql  # finds receipt #93 on the Native side from the file alone
+npm test                                         # compiles HandIn and runs all 74 tests locally
+npm run proof                                    # checks every transaction in docs/PROOF.md (and PROOF-v1.md) against the testnet
+node handin.mjs verify docs/demo/dbms-lab-3.sql  # finds receipt #104 on the Native side from the file alone
 npm run web                                      # the website: http://localhost:5173
 ```
 
@@ -45,9 +45,9 @@ Locally without keys, **Verify a file** works. **Hand in** and the drills need a
 | **Contract** | `HandIn.sol`, ours | `qday-receipts`, QoreChain's workshop contract, no admin |
 | **Holds** | Teacher key hash, roster of student key hashes, deadlines, nonces | Receipts: `sender`, `note`, height |
 | **Checks** | ML-DSA-87 signatures (`pqcVerify`), roster, deadline | Nothing; it stores a note from any caller |
-| **Written by** | Any relay; only the signatures count | HandIn's account `qor1k6t7sjjgqgkukh0lz7w2nnvws3nqrmaz4fdjwv`, via the bridge (`0x…0901`) |
+| **Written by** | Any relay; only the signatures count | HandIn's account `qor1mkzze03ggurzpduw0p89xf2fvq878qvy2el7gr`, via the bridge (`0x…0901`) |
 
-A receipt note (receipt #93 in [PROOF.md](docs/PROOF.md)):
+A receipt note (receipt #104 in [PROOF.md](docs/PROOF.md)):
 
 ```
 HANDIN a=3 k=de43b8f6fa640e02 h=21fc0ad7f73110e3be99a61cb20c9d823c5add32b406963df881462d1ed68fdb
@@ -66,15 +66,15 @@ Assume a thief, or a future quantum computer, has the classical (ECDSA) keys. Ha
 | Relay's fee key (classical) | Pay fees. It can't hand in or change anything. |
 | Teacher's account key (classical) | Nothing. Commands need the teacher's ML-DSA key. |
 | Student's wallet key (classical) | Nothing without an open EVM window, which needs the post-quantum signature to open. The first wallet receipt is final. |
-| Student's ML-DSA key (the website's browser key) | Hand in as that student until the deadline (see [limits](#what-it-cant-do-yet)). |
-| Teacher's ML-DSA key | Open and extend assignments, and enrol students. Keep it offline. |
+| Student's ML-DSA key (the website's browser key) | Hand in as that student until the teacher unenrols the key; at most 3 receipts per assignment (see [limits](#what-it-cant-do-yet)). |
+| Teacher's ML-DSA key | Open and extend assignments, and enrol or unenrol students. Keep it offline. |
 
 The website's **Watch a fake fail** tab has two buttons:
 
 1. **Fake a hand-in for a student.** Your public key with a signature from a made-up key. Refused with `BadStudentSignature` in a free dry run.
-2. **Fake a deadline change.** The relay's account sends "extend by a day" with the teacher's real public key and a made-up signature. It is sent for real and refused on chain with `BadTeacherSignature`: [12444E55…](https://explore.qore.network/tx/12444E555170A09FD96B15D0CD3D3E4E0C4AA8E5E8A5CAEBAD2A0263873EE0C8?network=testnet).
+2. **Fake a deadline change.** The relay's account sends "extend by a day" with the teacher's real public key and a made-up signature. It is sent for real and refused on chain with `BadTeacherSignature`: [9001671E…](https://explore.qore.network/tx/9001671ED0C54E6F64737B8649E6FAA6942619C3FC00C7D7A0E6F50335549A0E?network=testnet).
 
-The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF.md steps 3 to 6.
+The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF.md steps 3 to 6. Two more show the v2 rules: a 4th hand-in by one key is refused with `TooManyHandIns` (step 10), and an unenrolled key is refused with `KeyRevoked`, even in a self-enrol class (step 13).
 
 **Words used here.** A *window* is a short permission for an account to send EVM transactions; ours reach only HandIn. The *relay* is the server account that pays fees; it can't sign for anyone. A *drill* is a safe fake attack you can run yourself.
 
@@ -82,15 +82,15 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 
 | QoreChain feature | What Handed In does with it | Code |
 |---|---|---|
-| `pqcVerify` precompile (`0x…0a01`) | Checks every teacher command and every student hand-in | [teacher](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L69), [student](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L110) |
-| `pqcKeyStatus` precompile (`0x…0a02`) | A wallet hand-in needs a registered, possession-proven ML-DSA-87 key | [HandIn.sol](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L123-L125) |
-| Cross-VM bridge (`0x…0901`) | Writes the receipt to the Native contract inside the hand-in transaction, and reverts everything if the Native side refuses | [`_callNative`](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L150-L157) |
-| Native CosmWasm smart queries | Verify reads `receipt{id}` and checks the sender | [receipts.mjs](https://github.com/Soka457han/HandedIn/blob/main/receipts.mjs#L4-L8), [sender check](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L319-L321) |
-| PQC key registration with proof of possession | The teacher and relay accounts register their ML-DSA-87 keys | [handin.mjs](https://github.com/Soka457han/HandedIn/blob/main/handin.mjs#L111-L113) |
-| Hybrid ML-DSA-87 transactions | Native transactions (windows) are signed with both keys | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L106) |
-| Scoped EVM windows (`allowedTargets`) | After the deploy, the teacher's and the relay's windows admit only HandIn. The relay opens a new one when its window runs out | [openWindow](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L194), [relay window](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L206) |
-| QoreX (`@qorechain/qorex-rainbowkit` 0.1.0) | The QoreX page asks the wallet for a one-shot window: 1 transaction, HandIn only, 200 blocks | [window.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/window.mjs#L23-L31), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L128) |
-| `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L11-L12), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L78) |
+| `pqcVerify` precompile (`0x…0a01`) | Checks every teacher command and every student hand-in | [teacher](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L78), [student](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L135) |
+| `pqcKeyStatus` precompile (`0x…0a02`) | A wallet hand-in needs a registered, possession-proven ML-DSA-87 key | [HandIn.sol](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L150-L152) |
+| Cross-VM bridge (`0x…0901`) | Writes the receipt to the Native contract inside the hand-in transaction, and reverts everything if the Native side refuses | [`_callNative`](https://github.com/Soka457han/HandedIn/blob/main/contracts/HandIn.sol#L177-L184) |
+| Native CosmWasm smart queries | Verify reads `receipt{id}` and checks the sender | [receipts.mjs](https://github.com/Soka457han/HandedIn/blob/main/receipts.mjs#L4-L8), [sender check](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L323) |
+| PQC key registration with proof of possession | The teacher and relay accounts register their ML-DSA-87 keys | [handin.mjs](https://github.com/Soka457han/HandedIn/blob/main/handin.mjs#L121-L123) |
+| Hybrid ML-DSA-87 transactions | Native transactions (windows) are signed with both keys | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L108) |
+| Scoped EVM windows (`allowedTargets`) | After the deploy, the teacher's and the relay's windows admit only HandIn. The relay opens a new one when its window runs out | [openWindow](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L191), [relay window](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L208) |
+| QoreX (`@qorechain/qorex-rainbowkit` 0.1.0) | The QoreX page asks the wallet for a one-shot window: 1 transaction, HandIn only, 200 blocks | [window.mjs](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/window.mjs#L23-L31), [signAndBroadcast](https://github.com/Soka457han/HandedIn/blob/main/qorex/src/main.jsx#L134) |
+| `@qorechain/sdk` 0.14, `@qorechain/evm` 0.14 | Accounts, signing, window messages and window status | [chain.mjs](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L11-L12), [api.mjs](https://github.com/Soka457han/HandedIn/blob/main/api.mjs#L80) |
 
 ## Where to check each criterion
 
@@ -98,13 +98,13 @@ The CLI drills (`node handin.mjs drill …`) send their refusals on chain: PROOF
 |---|---|
 | Works as described | [PROOF.md](docs/PROOF.md), `npm run proof`, the [live demo](https://handed-in.vercel.app), [Try it in two minutes](#try-it-in-two-minutes) |
 | QoreChain tech usage | [Built on QoreChain](#built-on-qorechain), [How both VMs are used](#how-both-vms-are-used), [QOREX.md](docs/QOREX.md) |
-| Post-quantum correctness | [HandIn.sol](contracts/HandIn.sol) (`command`, `handIn`), PROOF.md steps 3 and 4, `test/signer.test.mjs` (the browser signs the contract's exact bytes), [the stolen-key drill](#the-stolen-key-drill) |
+| Post-quantum correctness | [HandIn.sol](contracts/HandIn.sol) (`command`, `handIn`), PROOF.md steps 3, 4, 10 and 13, `test/signer.test.mjs` (the browser signs the contract's exact bytes), [the stolen-key drill](#the-stolen-key-drill) |
 | Originality | [How both VMs are used](#how-both-vms-are-used): the receipt lands in a Native contract with no admin, and students need no wallet or gas |
 | Clarity, UX and docs | The live demo, this README, [QOREX.md](docs/QOREX.md), [RUN-YOUR-OWN.md](docs/RUN-YOUR-OWN.md) |
 
 ## Security notes
 
-The relay pays fees and delivers what students and the teacher signed. Every hand-in is dry-run first with a free `eth_estimateGas`. Before any send, the server reads the relay's balance and transaction count from the chain, refuses under 30 QOR and stops at 64 transactions a day ([relayBudget](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L209-L231)), so the limits hold across server instances. Each visitor gets 30 requests a minute and 3 paid actions an hour, 40 a day in all.
+The relay pays fees and delivers what students and the teacher signed. Every hand-in is dry-run first with a free `eth_estimateGas`. Before any send, the server reads the relay's balance and transaction count from the chain, refuses under 30 QOR and stops at 64 transactions a day ([relayBudget](https://github.com/Soka457han/HandedIn/blob/main/chain.mjs#L220-L233)), so the limits hold across server instances. Each visitor gets 30 requests a minute and 3 paid actions an hour, 40 a day in all.
 
 Keys are never in the repo. The CLI keeps them in `~/.config/handedin/`, the hosted relay reads `RELAY_MNEMONIC`, the teacher's key never touches the server, and a student's key stays in their browser.
 
@@ -112,15 +112,15 @@ Keys are never in the repo. The CLI keeps them in `~/.config/handedin/`, the hos
 
 It runs on the testnet only. As of 2026-11-29, per the [QoreChain docs](https://docs.qorechain.io/developer-guide/cross-vm-interoperability), the Cross-VM precompile is not active on mainnet (`qorechain-vladi`) and the bridge allowlist is empty.
 
-The QoreX path has not run with a real wallet yet. The window message matches the SDK's encoder in a test, and the wallet rules have 6 contract tests ([QOREX.md](docs/QOREX.md)).
+The QoreX path has not run with a real wallet yet. The window message matches the SDK's encoder in a test, and the wallet rules have 7 contract tests ([QOREX.md](docs/QOREX.md)). QoreX signs EVM calls with its EVM (coin-60) account, which needs its own registered post-quantum key. QoreX 0.x has no native `signArbitrary`, and no native message calls an EVM contract as the native account in the same transaction, so the native account's key can't stand in.
 
-The per-visitor limits are kept per server instance. PROOF.md steps 4 and 5 share a call shape, so the checker can't tell them apart.
+The per-visitor limits are kept per server instance. Some PROOF.md rows share a call shape and an outcome (steps 2, 8 and 9; steps 4, 5 and 10), so the checker can't tell them apart.
 
 The student's key lives in browser storage. Clearing site data loses it, unless the student pressed **Copy my key code** and later pastes it back with **Use a saved key code**.
 
-A stolen student ML-DSA key can hand in as that student until the deadline. There is no student-key revoke or rotate yet. The teacher can unenrol the key, which stops it only on class-list assignments.
+A stolen student ML-DSA key can hand in as that student until the teacher unenrols it, at most 3 times per assignment. The student can't rotate their own key yet: the teacher unenrols the old key and enrols a new one. A self-enrol class can't stop fresh keys, because the cap is per key: anyone can make a new key and hand in 3 more times.
 
-The deployed contract has three known gaps. `RotateTeacherKey` accepts a zero hash, which would lock the teacher out. Wallet enrolment (`EnrolWallet`) has no revoke. `drillNativeRefuses` is public, but it only bumps a counter that always rolls back.
+`drillNativeRefuses` is public, but it only bumps a counter that always rolls back.
 
 There is no LMS or LTI integration, no teacher dashboard and no key recovery beyond the key code.
 

@@ -131,7 +131,7 @@
       <button class="act quiet" id="hand-late" data-needs-file="1" aria-describedby="why-off late-note" disabled>Try a late hand-in</button>
     </div>
     <p id="why-off" class="small" aria-live="polite">Pick a file first.</p>
-    <p class="small">"Hand in" goes to demo assignment <span id="open-id">100</span>, open to anyone until 30 January 2027.
+    <p class="small">"Hand in" goes to demo assignment <span id="open-id">100</span>, open to anyone until 31 January 2027.
       <span id="late-note">"Try a late hand-in" uses assignment <span id="closed-id">101</span>, whose deadline has passed. It's refused before anything is written.</span></p>
     <div id="hand-result" aria-live="polite"></div>
 
@@ -208,8 +208,8 @@
         <tr><td>Relay's fee key (classical)</td><td>Pay fees. It can't hand in or change anything.</td></tr>
         <tr><td>Teacher's account key (classical)</td><td>Nothing. Commands need the teacher's ML-DSA key.</td></tr>
         <tr><td>Student's wallet key (classical)</td><td>Nothing without an open EVM window, and opening one needs the post-quantum signature too. Inside a one-shot window: one hand-in at most, and the first wallet receipt is final.</td></tr>
-        <tr><td>Student's ML-DSA key (the key on this page)</td><td>Hand in as that student until the deadline. The teacher can unenrol it on a class-list assignment, but the student can't revoke or replace it yet.</td></tr>
-        <tr><td>Teacher's ML-DSA key</td><td>Open and extend assignments, and enrol students. The teacher keeps it offline.</td></tr>
+        <tr><td>Student's ML-DSA key (the key on this page)</td><td>Hand in as that student until the teacher unenrols the key; at most 3 receipts per assignment.</td></tr>
+        <tr><td>Teacher's ML-DSA key</td><td>Open and extend assignments, and enrol or unenrol students. The teacher keeps it offline.</td></tr>
       </tbody>
     </table></div>
 
@@ -229,7 +229,7 @@
 </main>
 
 <footer class="wrap small">
-  <p>HandIn contract: <a id="contract" href="https://explore.qore.network/address/0xb697e84a48022dcb5dff179ca9cd8e846601efa2?network=testnet"><code>0xb697e84a48022dcb5dff179ca9cd8e846601efa2</code></a> on the QoreChain testnet.</p>
+  <p>HandIn contract: <a id="contract" href="https://explore.qore.network/address/0xdd842cbe28470620b78e784e532549600fe38184?network=testnet"><code>0xdd842cbe28470620b78e784e532549600fe38184</code></a> on the QoreChain testnet.</p>
   <p><a href="https://github.com/Soka457han/HandedIn">Code on GitHub</a> · <a href="https://github.com/Soka457han/HandedIn/blob/main/docs/PROOF.md">Testnet proof (PROOF.md)</a> · <a href="/qorex/">Hand in from QoreX</a></p>
 </footer>
 <script type="module" src="/student.js"></script>
