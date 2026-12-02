@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BaseError, ContractFunctionRevertedError } from "viem";
-import { WagmiProvider, createConfig, http, useAccount, usePublicClient, useWriteContract } from "wagmi";
+import { WagmiProvider, createConfig, createStorage, http, useAccount, usePublicClient, useWriteContract } from "wagmi";
 import abi from "../../abi.json";
 import { hashFile } from "../../file-hash.mjs";
 import { walletWho } from "../../signer.mjs";
@@ -18,12 +18,14 @@ import { toQorAddress } from "@qorechain/evm/window";
 
 // QoreX only: the contract wants an account whose post-quantum key the chain has registered, which QoreX sets up.
 const connectors = connectorsForWallets(
-  [{ groupName: "QoreChain", wallets: [() => qorexWallet({ pollAccountsOnFocus: true })] }],
+  [{ groupName: "QoreChain", wallets: [() => qorexWallet({ pollAccountsOnFocus: false })] }],
   { appName: "Handed In", projectId: "unused" }, // no WalletConnect wallet, so no project id
 );
 const config = createConfig({
   chains: [qorechainTestnet], connectors, multiInjectedProviderDiscovery: false,
   transports: { [qorechainTestnet.id]: http() },
+  // Remember the connection for as long as this tab is open (focus polling dropped it when QoreX briefly reported no accounts).
+  storage: createStorage({ storage: typeof window === "undefined" ? undefined : window.sessionStorage }),
 });
 const TESTNET = "qorechain-diana";
 const sleep = (ms) => new Promise((s) => setTimeout(s, ms));
@@ -49,6 +51,22 @@ const REFUSED = {
   BridgeNotActive: "The cross-VM bridge is switched off right now, so nothing was written.",
 };
 // The connected account in both forms, so a student can match it to the account whose key they registered.
+function Copy({ text, label }) {
+  const [done, setDone] = useState(false);
+  return <button type="button" className="copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked: the text is selectable */ } }} aria-label={`Copy ${label}`}>{done ? "Copied" : "Copy"}</button>;
+}
+
+/** The connected account in both forms, full and copyable, so anyone can send test QOR to it. */
+function Addresses({ address }) {
+  const qor = toQorAddress(address);
+  return (
+    <div className="addr">
+      <p><span className="lbl">QoreChain address</span> <code className="full">{qor}</code> <Copy text={qor} label="QoreChain address" /></p>
+      <p><span className="lbl">EVM address</span> <code className="full">{address}</code> <Copy text={address} label="EVM address" /></p>
+    </div>
+  );
+}
+
 const Account = ({ address }) => <>Connected account: <code>{address.slice(0, 6)}…{address.slice(-4)}</code>, on the Native side <code>{toQorAddress(address)}</code>.</>;
 const revertName = (e) => (e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError)?.data?.errorName : undefined);
 
@@ -187,7 +205,7 @@ function App() {
       <section className="panel" aria-labelledby="s1">
         <h2 id="s1"><span className="n" aria-hidden="true">1</span>Connect QoreX</h2>
         <ConnectButton chainStatus="none" showBalance={false} />
-        {isConnected && address && <p className="small"><Account address={address} /></p>}
+        {isConnected && address && <Addresses address={address} />}
         {wrongChain && <p className="err">QoreX is on another network. In QoreX, open Developer mode and press "Switch to testnet (diana)".</p>}
       </section>
       <section className="panel" aria-labelledby="s2">
