@@ -54,7 +54,7 @@ const revertName = (e) => (e instanceof BaseError ? e.walk((x) => x instanceof C
 
 function Card({ c }) {
   if (c.kind === "work") return <div className="card"><p><span className="spin" aria-hidden="true" /> {c.body}</p>{c.note && <p className="small">{c.note}</p>}</div>;
-  return <div className={`card ${c.kind}`}><h3>{c.title}</h3><p>{c.body}</p>{c.note && <p className="small">{c.note}</p>}</div>;
+  return <div className={`card ${c.kind}`}><h3>{c.title}</h3><p>{c.body}</p>{c.note && <p className="small">{c.note}</p>}{c.action && <p><button type="button" className="act" onClick={c.action.onClick}>{c.action.label}</button></p>}{c.action?.hint && <p className="small">{c.action.hint}</p>}</div>;
 }
 
 function Receipt({ r, explorer }) {
@@ -107,7 +107,11 @@ function App() {
       if (!name) throw e;
       const body = REFUSED[name] ?? "The contract refused this hand-in.";
       const keyIssue = name === "NoPqcKey" || name === "KeyNotProven";
-      return { kind: "no", title: <>Refused: <code>{name}</code></>, body: keyIssue ? <>{body}<br /><Account address={address} /></> : body, note: "Found in a free dry run, so nothing was signed or sent." };
+      return {
+        kind: "no", title: <>Refused: <code>{name}</code></>, body: keyIssue ? <>{body}<br /><Account address={address} /></> : body, note: "Found in a free dry run, so nothing was signed or sent.",
+        // QoreX can set up its EVM account (key and window) in its own approval; this lets it try instead of stopping here.
+        action: keyIssue ? { label: "Let QoreX set up this account and continue", onClick: () => handIn(true), hint: "QoreX shows its own prompts. If it doesn't register the key, the chain refuses the hand-in and only the fee is spent." } : null,
+      };
     }
   }
 
@@ -154,14 +158,14 @@ function App() {
     return null;
   }
 
-  async function handIn() {
+  async function handIn(letQorexSetUp = false) {
     const hash = file.hash;
     let w = { opened: false, note: null };
     setBusy(true);
     try {
       work("Checking with the chain first. Free, nothing to sign…");
       const no = await refusal(hash);
-      if (no) return setOut(no);
+      if (no && !(letQorexSetUp && no.action)) return setOut(no);
       work("Approve the window in QoreX: 1 hand-in, to the HandIn contract only, for about 5 minutes…");
       w = await openWindow();
       setOut({ kind: "work", body: "Approve the hand-in in QoreX…", note: w.note });
@@ -195,7 +199,7 @@ function App() {
       <section className="panel" aria-labelledby="s3">
         <h2 id="s3"><span className="n" aria-hidden="true">3</span>Hand in</h2>
         <div className="row">
-          <button className="act" onClick={handIn} disabled={busy || !file.hash || !isConnected || wrongChain}>Hand in from my wallet</button>
+          <button className="act" onClick={() => handIn()} disabled={busy || !file.hash || !isConnected || wrongChain}>Hand in from my wallet</button>
         </div>
         <p className="small">
           Goes to demo assignment {st.demo.openId}, open to anyone. First a free check, then QoreX asks you twice: once to open a
