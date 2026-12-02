@@ -2,7 +2,7 @@
 
 **Steal a student's key. You still can't fake their homework.**
 
-**[Live demo](https://<vercel-url>)** · **[Video](https://<video-url>)** · **[Proof: 19 testnet transactions](docs/PROOF.md)**
+**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 19 testnet transactions](docs/PROOF.md)**
 
 ![Handed In: a receipt crosses from the EVM side to the Native side in one transaction](docs/cover.png)
 
@@ -30,7 +30,7 @@ node handin.mjs verify docs/demo/dbms-lab-3.sql  # finds receipt #93 on the Nati
 npm run web                                      # the website: http://localhost:5173
 ```
 
-Locally without keys, **Verify a file** works. **Hand in** and the drills need a funded relay, so use the [live demo](https://<vercel-url>) for those. To deploy your own class, see [docs/RUN-YOUR-OWN.md](docs/RUN-YOUR-OWN.md).
+Locally without keys, **Verify a file** works. **Hand in** and the drills need a funded relay, so use the [live demo](https://handed-in.vercel.app) for those. To deploy your own class, see [docs/RUN-YOUR-OWN.md](docs/RUN-YOUR-OWN.md).
 
 ## How both VMs are used
 

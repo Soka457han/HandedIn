@@ -1,6 +1,6 @@
 # Project page: paste-ready fields
 
-Copy each block into the matching field. Replace `https://<video-url>` and `https://<vercel-url>` before pasting.
+Copy each block into the matching field. Replace `https://<video-url>` before pasting.
 
 ## Title
 
@@ -29,7 +29,7 @@ Handed In gives the student a public receipt that can't be backdated, and nobody
 
 Classical keys only pay fees. Holding one, even the relay's or the teacher's, doesn't let you hand in for a student or move a deadline. Anyone can verify a receipt from the file alone.
 
-Live demo: https://<vercel-url>
+Live demo: https://handed-in.vercel.app
 ```
 
 ## How it's made
