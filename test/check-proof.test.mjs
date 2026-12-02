@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { parseRows, describeTx, checkRow } from "../scripts/check-proof.mjs";
 
-// Real qorechain-diana transactions from docs/PROOF.md (trimmed to the tx body and tx_response).
+// Real qorechain-diana transactions from docs/PROOF-v1.md (trimmed to the tx body and tx_response).
 const tx = (n) => JSON.parse(readFileSync(new URL(`./fixtures/txs/${n}.json`, import.meta.url), "utf8"));
 const d = {
   contract: "0xb697e84a48022dcb5dff179ca9cd8e846601efa2",

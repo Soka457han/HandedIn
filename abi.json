@@ -32,6 +32,11 @@
   },
   {
     "inputs": [],
+    "name": "BadKeyHash",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "BadNote",
     "type": "error"
   },
@@ -73,6 +78,11 @@
   },
   {
     "inputs": [],
+    "name": "KeyRevoked",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "NoPqcKey",
     "type": "error"
   },
@@ -84,6 +94,11 @@
   {
     "inputs": [],
     "name": "TooLate",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "TooManyHandIns",
     "type": "error"
   },
   {
@@ -105,6 +120,12 @@
         "internalType": "uint256",
         "name": "nonce",
         "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes",
+        "name": "args",
+        "type": "bytes"
       }
     ],
     "name": "Command",
@@ -146,6 +167,19 @@
     ],
     "name": "HandedIn",
     "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_HANDINS",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
   },
   {
     "inputs": [
@@ -329,6 +363,30 @@
     "inputs": [
       {
         "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "handInCount",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint64",
         "name": "id",
         "type": "uint64"
       },
@@ -438,6 +496,44 @@
         "internalType": "string",
         "name": "",
         "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "revoked",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "name": "revokedWallet",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
       }
     ],
     "stateMutability": "view",

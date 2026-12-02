@@ -1,0 +1,2 @@
+Essay 1: Why databases need transactions.
+By bob, for assignment 100.

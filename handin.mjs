@@ -14,11 +14,14 @@
 //   node handin.mjs extend <id> <minutes>              teacher moves the deadline <minutes> later
 //   node handin.mjs student-key <name>                 make a student ML-DSA-87 key (seed saved under students/)
 //   node handin.mjs enrol <name>                       teacher enrols that student's key hash
+//   node handin.mjs unenrol <name>                     teacher revokes that key everywhere, self-enrol classes too
 //   node handin.mjs hand-in <id> <file> --as <name>    the student signs the file's sha256, the relay sends it
 //   node handin.mjs verify <file>                      find the file's receipt on the Native side
 //   node handin.mjs drill forged-teacher <id>          extend with the teacher's public key but a forged signature
 //   node handin.mjs drill forged-student <id> <file> --as <name>   the relay key with a forged student signature
 //   node handin.mjs drill late <id> <file> --as <name> a properly signed hand-in after the deadline
+//   node handin.mjs drill revoked <id> <file> --as <name>   a properly signed hand-in from an unenrolled key
+//   node handin.mjs drill too-many <id> <file> --as <name>  a 4th hand-in by one key for one assignment
 //   node handin.mjs drill native-refuses               the Native contract refuses, so the EVM side is undone
 //   node handin.mjs status                             the deployment, its state and the accounts
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
@@ -32,7 +35,7 @@ import {
   read, call, teacher, relay, deployment, saveDeployment, contractAddress, balanceQor, broadcast,
   openWindow, windowStatus, relayWindow, sendEvm, deployHandIn, dryRun, txEvents, findHandIn,
 } from "./chain.mjs";
-import { keysFromSeed, keyHash, signCommand, signHandIn } from "./signer.mjs";
+import { keysFromSeed, keyHash, signCommand, signHandIn, OPS } from "./signer.mjs";
 import { smartQuery } from "./receipts.mjs";
 
 const writeSecret = (file, text) => {
@@ -66,7 +69,14 @@ const show = (r, what) => {
 /** Teacher signs a command with teacher-sign.key; the teacher account sends it through its scoped window. */
 async function teacherCommand(op, values, label) {
   const cmd = signCommand(teacherKeys(), { ...(await ctx()), nonce: await read("nonce") }, op, values);
-  return show(await sendEvm(await teacher(), { to: contractAddress(), data: call("command", [cmd.op, cmd.args, cmd.pubkey, cmd.sig]) }), label);
+  const r = show(await sendEvm(await teacher(), { to: contractAddress(), data: call("command", [cmd.op, cmd.args, cmd.pubkey, cmd.sig]) }), label);
+  for (const log of r.logs ?? []) {
+    try {
+      const e = decodeEventLog({ abi: abi(), ...log });
+      if (e.eventName === "Command") console.log(`      Command event: op ${OPS[e.args.op]}, nonce ${e.args.nonce}, args ${e.args.args}`);
+    } catch { /* another event */ }
+  }
+  return r;
 }
 
 /** The student's signed hand-in, sent by the relay. */
@@ -162,6 +172,10 @@ const cmds = {
     const k = keyHash(studentKeys(name).publicKey);
     await teacherCommand("Enrol", [k], `enrol ${name} (${k.slice(0, 18)}...)`);
   },
+  async unenrol(name) {
+    const k = keyHash(studentKeys(name).publicKey);
+    await teacherCommand("Unenrol", [k], `unenrol ${name} (${k.slice(0, 18)}...)`);
+  },
   async "hand-in"(id, file, ...rest) {
     const name = asName(rest);
     const r = show(await handIn(id, file, name, { preflight: true }), `${name} hands in ${file} for assignment ${id}`);
@@ -184,16 +198,18 @@ const cmds = {
       show(await sendEvm(R, { to, data: call("command", [fake.op, fake.args, toHex(real.publicKey), fake.sig]), gas: COMMAND_GAS }), `forged "extend assignment ${args[0]} by a day"`);
     } else if (kind === "forged-student") {
       show(await handIn(args[0], args[1], asName(args), { forged: true, gas: COMMAND_GAS }), `relay hands in ${args[1]} as ${asName(args)} with a forged signature`);
-    } else if (kind === "late") {
+    } else if (["late", "revoked", "too-many"].includes(kind)) {
+      // A properly signed hand-in sent without a dry run, so the refusal lands on chain.
+      const why = { late: "after the deadline", revoked: "with an unenrolled key", "too-many": "once more than the cap" }[kind];
       const count = await smartQuery(REST, RECEIPTS, { count: {} });
-      show(await handIn(args[0], args[1], asName(args), { gas: 400_000n }), `${asName(args)} hands in ${args[1]} after the deadline`);
+      show(await handIn(args[0], args[1], asName(args), { gas: 400_000n }), `${asName(args)} hands in ${args[1]} ${why}`);
       console.log(`      Native count ${count.count} -> ${(await smartQuery(REST, RECEIPTS, { count: {} })).count} (unchanged = no receipt)`);
     } else if (kind === "native-refuses") {
       const [drills, count] = await Promise.all([read("drills"), smartQuery(REST, RECEIPTS, { count: {} })]);
       show(await sendEvm(R, { to, data: call("drillNativeRefuses", []), gas: 1_200_000n }), "drillNativeRefuses (Native side refuses)");
       const [after, countAfter] = await Promise.all([read("drills"), smartQuery(REST, RECEIPTS, { count: {} })]);
       console.log(`      drills counter ${drills} -> ${after} (unchanged = EVM side undone); Native count ${count.count} -> ${countAfter.count}`);
-    } else throw new Error("drill forged-teacher|forged-student|late|native-refuses");
+    } else throw new Error("drill forged-teacher|forged-student|late|revoked|too-many|native-refuses");
   },
   async status() {
     const d = deployment();

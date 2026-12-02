@@ -1,4 +1,4 @@
-// npm run proof: checks every transaction in docs/PROOF.md against the qorechain-diana testnet.
+// npm run proof: checks every transaction in docs/PROOF.md (v2) and docs/PROOF-v1.md against the qorechain-diana testnet.
 // Adapted from our PocketQ repo. Each row claims an outcome ("done" or "refused: ...") and a call (the Call
 // column). This reads the transaction from the chain's REST API and confirms both: the outcome, and that the
 // transaction made that call (the native message type, or for an EVM tx the HandIn method and command Op,
@@ -72,23 +72,32 @@ export function checkRow(row, j, d) {
   return bad;
 }
 
+// v2 (the live contract) and v1 (superseded, kept so its links stay checked), each against its own deployment.
+const BOOKS = [["docs/PROOF.md", "deployments.json"], ["docs/PROOF-v1.md", "deployments-v1.json"]];
+
 async function main() {
   const REST = process.env.QORE_REST ?? "https://api-testnet.qore.host";
-  const proof = readFileSync(new URL("../docs/PROOF.md", import.meta.url), "utf8");
-  const d = JSON.parse(readFileSync(new URL("../deployments.json", import.meta.url), "utf8"));
-  const rows = parseRows(proof);
-  let bad = 0;
-  for (const r of rows) {
-    let why;
-    try {
-      const j = await (await fetch(`${REST}/cosmos/tx/v1beta1/txs/${r.hash}`)).json();
-      why = j.tx_response ? checkRow(r, j, d) : ["not found on chain"];
-    } catch (e) { why = [`error: ${e.message}`]; }
-    if (why.length) bad++;
-    console.log(`${why.length ? "BAD" : "ok "}  ${r.hash.slice(0, 8)}  ${r.claim.padEnd(7)}  ${r.call.padEnd(28)}  ${r.step}${why.length ? `  (${why.join("; ")})` : ""}`);
+  const file = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  let bad = 0, total = 0;
+  for (const [proofFile, deployFile] of BOOKS) {
+    const d = JSON.parse(file(deployFile)), rows = parseRows(file(proofFile));
+    console.log(`
+${proofFile} (HandIn ${d.contract})`);
+    if (!rows.length) bad++;
+    total += rows.length;
+    for (const r of rows) {
+      let why;
+      try {
+        const j = await (await fetch(`${REST}/cosmos/tx/v1beta1/txs/${r.hash}`)).json();
+        why = j.tx_response ? checkRow(r, j, d) : ["not found on chain"];
+      } catch (e) { why = [`error: ${e.message}`]; }
+      if (why.length) bad++;
+      console.log(`${why.length ? "BAD" : "ok "}  ${r.hash.slice(0, 8)}  ${r.claim.padEnd(7)}  ${r.call.padEnd(28)}  ${r.step}${why.length ? `  (${why.join("; ")})` : ""}`);
+    }
   }
-  console.log(`\n${rows.length - bad} of ${rows.length} transactions match docs/PROOF.md`);
-  process.exitCode = bad || !rows.length ? 1 : 0;
+  console.log(`
+${total - bad} of ${total} transactions match ${BOOKS.map(([p]) => p).join(" and ")}`);
+  process.exitCode = bad ? 1 : 0;
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/check-proof.mjs")) await main();
