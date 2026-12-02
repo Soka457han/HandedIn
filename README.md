@@ -2,7 +2,7 @@
 
 **Steal a classical key. You still can't fake anyone's homework.**
 
-**[Live demo](https://handed-in.vercel.app)** · **[Video](https://<video-url>)** · **[Proof: 23 testnet transactions](docs/PROOF.md)**
+**[Live demo](https://handed-in.vercel.app)** · **[Video (80 s)](https://youtu.be/ctRHpfvw3Qc)** · **[Proof: 23 testnet transactions](docs/PROOF.md)**
 
 ![Handed In: a receipt crosses from the EVM side to the Native side in one transaction](docs/cover.png)
 
@@ -37,6 +37,36 @@ npm run web                                      # the website: http://localhost
 ```
 
 Locally without keys, **Verify a file** works. **Hand in** and the drills need a funded relay, so use the [live demo](https://handed-in.vercel.app). Your own class: [RUN-YOUR-OWN.md](docs/RUN-YOUR-OWN.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Student's browser"]
+    F["Homework file<br/>(never uploaded)"] -->|sha256| S["Signer<br/>ML-DSA-87 key in this browser"]
+  end
+  subgraph QX["QoreX wallet (optional)"]
+    W["Normal QoreChain account<br/>hybrid ML-DSA-87 signature"]
+  end
+  subgraph Server["Relay (Vercel)"]
+    R["/api/handin<br/>free dry run, then send<br/>pays fees only"]
+  end
+  subgraph Chain["QoreChain testnet (qorechain-diana)"]
+    subgraph EVM["EVM lane"]
+      H["HandIn.sol<br/>pqcVerify / pqcKeyStatus<br/>class list, deadline, nonce"]
+    end
+    subgraph NAT["Native lane (CosmWasm)"]
+      Q["qday-receipts<br/>no admin, append only"]
+    end
+    H -->|"Cross-VM bridge 0x…0901<br/>same transaction"| Q
+  end
+  S -->|"signed hand-in"| R
+  R -->|"scoped EVM window<br/>HandIn only"| H
+  W -->|"MsgCrossVMCall<br/>one native transaction"| H
+  V["Verify / Receipts<br/>(anyone)"] -->|"read receipts by id<br/>sender must be HandIn"| Q
+```
+
+A hand-in takes one transaction on either path. HandIn checks the post-quantum signature (or, for a QoreX hand-in, the account's registered post-quantum key), the class list and the deadline. It then writes the receipt into `qday-receipts` through the bridge. If either side refuses, neither side changes. The relay's classical key only pays fees; it can't sign for a student. Verify reads the Native contract, so a receipt shows up the same way whichever lane sent it.
 
 ## How both VMs are used
 

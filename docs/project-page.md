@@ -1,6 +1,6 @@
 # Project page: paste-ready fields
 
-Copy each block into the matching field. Replace `https://<video-url>` before pasting.
+Copy each block into the matching field. All fields are final.
 
 ## Title
 
@@ -60,7 +60,7 @@ https://github.com/Soka457han/HandedIn
 ## Demo video
 
 ```
-https://<video-url>
+https://youtu.be/ctRHpfvw3Qc
 ```
 
 ## Cover image
